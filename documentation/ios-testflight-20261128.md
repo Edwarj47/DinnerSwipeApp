@@ -71,3 +71,49 @@ changed by this candidate. Keep the source backup and build evidence private;
 do not revoke signing credentials or restore production data as build recovery.
 If a native build fails, retain its logs and stop before submission. A TestFlight
 upload is not public App Store release authorization.
+
+## Signed Build And Upload Result
+
+The candidate was built from local source commit
+`2dcaed088b48b0e53a6110864ffe40d8fbe6f67a`. No GitHub push was requested or made.
+
+- EAS iOS build: `564ddf83-f729-4f94-be26-775c82eb1158`, `FINISHED`.
+- Signed build completed November 28, 2026 at 22:32:38 UTC.
+- IPA: 26,828,746 bytes, SHA-256
+  `18bd797c7054b76fc698e62c26e1a9404a28dba13bc760434526a3db6b2f44b3`.
+- EAS submission: `559d2131-f740-4192-b703-5f3aa98dd07c`, `FINISHED`.
+- Upload to App Store Connect app `6840451715` completed at 22:37:19 UTC.
+- Apple processing remains separate. At the 22:38 UTC read-only check, Apple's
+  API had not listed the new TestFlight build yet. An accepted upload is not
+  proof of TestFlight availability or public App Review approval.
+- At the final 22:40 UTC API readback, Apple listed version0.3.1/build32 with
+  processingState `VALID`, but internal/external state
+  `MISSING_EXPORT_COMPLIANCE`. The owner must complete that declaration before
+  distributing the build to testers. No declaration was submitted by this task.
+
+Before upload, the IPA passed bundle/version/build/team checks, Apple-root-trusted
+provisioning and CMS verification, signer authorization against the signed profile,
+all 517 main-executable code-page hashes, Info.plist/resource/embedded entitlement
+seals and 216 resource hashes. Apple's critical distribution-certificate marker
+was explicitly checked before OpenSSL chain/signature validation. The supplementary
+cross-platform Mach-O verifier was not treated as Apple's authoritative validator.
+Sixteen bundled privacy manifests parsed; microphone, camera, photos and Face ID
+purpose strings were present; minimum iOS is 16.4. Production update project,
+channel, runtime and embedded fallback were verified. No private key or real
+environment file was bundled. Final iPhone/device behavior is still untested.
+
+The first scheduling attempt included automated tester notes, which Expo rejected
+as Enterprise-only before creating a submission. The normal upload was retried
+without that optional feature, using the same verified build. No plan upgrade,
+extra build, automatic testing group or public release was created.
+
+Private retained IPA, source backup and verification receipts:
+`backups/ios-testflight-20261128` (directory mode 0700). This is not a public
+download location. Existing Android download archives are untouched.
+
+Next owner steps: open TestFlight, resolve the export-compliance prompt
+truthfully, add build32 to the existing Initial Test
+group and invite the owner. Test the App Store-delivered build on an iPhone.
+Paid Apple and Google providers remain disabled. Agreements, subscription product
+configuration, server verification, purchase/restoration tests and final store
+privacy declarations remain public-launch gates.
