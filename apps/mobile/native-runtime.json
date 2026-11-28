@@ -1,8 +1,8 @@
 {
-  "version": "0.3.0",
-  "hash": "02c15b249a1c0e9961e1c0e2eedb18f9be05ab4e9c05235de00e40c47520ecc0",
+  "version": "0.3.1",
+  "hash": "c4cef3772693e44473e5233ba8bf9478d600b492c17b4aeaaf6a47167c014576",
   "inputs": {
-    "apps/mobile/app.json": "6da50241a397645d957d8053093b51a4035d5e7994767ab626f6efdaf06f269b",
+    "apps/mobile/app.json": "a569aa5f17021a845d644269db46fbff22acc57b64641a802d5275635be760f4",
     "apps/mobile/assets/adaptive-icon.png": "594cfd430ff1b1782ab470b32f241c7883e678ee2fd664cdbe3f689fc6e6c1e8",
     "apps/mobile/assets/appearance/black.png": "39b65625dae12a2e7ebfe2596b7dbea98c62953e447e4c19800ad868342b67fc",
     "apps/mobile/assets/appearance/black.svg": "741a3545f979d3c28dfc1964edfb7b7cd7c6cc9d1d1f93c6a75ed220f4ed787c",
@@ -21,7 +21,7 @@
     "apps/mobile/assets/icon.png": "594cfd430ff1b1782ab470b32f241c7883e678ee2fd664cdbe3f689fc6e6c1e8",
     "apps/mobile/assets/splash.png": "f379f5720f9474fd1d65ebe58f3cd44a184e1b6e27552c37a639b8eb1298a3bf",
     "apps/mobile/babel.config.js": "19f80f7fc6708639071e93bc75ccc2929dda85ac4081bd3334ef0ed1a106eeba",
-    "apps/mobile/eas.json": "1e8063717cd37d462e85d9e7f90f11d73f31c7e17dc1c082c16a256fca97d0bc",
+    "apps/mobile/eas.json": "64891ffac3fd7b3e2c21b9007042c1e0ea741c48e0ec07312eb6ce27c2c25168",
     "apps/mobile/metro.config.js": "1eea3502de8f499a337fb51b3961e90057eba1e6b444875c8eda6185be8a5990",
     "apps/mobile/modules/app-icons/android/build.gradle": "8d3972beccf3cad49983e0426d0d362f8130af6bd1bf0ec0236ed12d51616914",
     "apps/mobile/modules/app-icons/android/src/main/AndroidManifest.xml": "343d5be1ac17cdd45d1a2f2ddc616c509290e655869125a9422a96d88aa66066",
@@ -30,12 +30,12 @@
     "apps/mobile/modules/app-icons/ios/DinnerSwipeAppIcons.podspec": "398027d8127a7dd26a4ea5cc6a6e72989c4b0d9461ac67b72cbd88f74d15aac1",
     "apps/mobile/modules/app-icons/ios/DinnerSwipeAppIconsModule.swift": "0ff6dc27ebc2f2367c5162039bf1355cc7c03c0f9b5564e3595d824fcf374bdd",
     "apps/mobile/modules/app-icons/package.json": "63513adf22b9f91ad72401679ea3bdfe3abf6f439a0f2ecec53935027c8bff48",
-    "apps/mobile/package.json": "0b886bf1786733ab5af9af12f87e52128c17701697909fda724fd74c995c13f2",
+    "apps/mobile/package.json": "eb4fa4767a8740f97d65a2fafa7413e978575c2c0540d546bad49dc2f5584a5c",
     "apps/mobile/plugins/appIcons.test.cjs": "17824ccd2c589f5f4fd404af9d9ecc001dfcd7147452ecf3dd513face220796b",
     "apps/mobile/plugins/withAndroidMonorepoGradlePaths.js": "4c408188062d3c7a234ff3e011d9ea47407668769a23b45f1db58b163850d1b4",
     "apps/mobile/plugins/withAppIcons.js": "cae3bbce02e429b47da1fbb73dd79ffae921b859f295b095a90f64c07056eb80",
     "apps/mobile/services/appearancePresets.json": "6f59d42e792a07f92991529a82823bc285787498645620924a904428513fdfbe",
-    "package-lock.json": "add9b89625f91a2b8157852d1b098aacda5c633184f08e5e4e1bc711a933dfd9",
+    "package-lock.json": "a2c3e005665db96d8b0abed1415f2fe6a65ccce074a99fa127d29d830162ca7f",
     "package.json": "9cdcde8442b899761cab48a1b5a2fcc264ded688e88cdd58a784afdac69fe4b4"
   }
 }

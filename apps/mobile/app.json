@@ -4,7 +4,7 @@
     "owner": "data-centric-software-solutions",
     "slug": "dinner-swipe",
     "scheme": "dinnerswipe",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -22,7 +22,7 @@
     ],
     "ios": {
       "bundleIdentifier": "dev.dcss.dinnerswipe",
-      "buildNumber": "31",
+      "buildNumber": "32",
       "supportsTablet": false,
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "Dinner Swipe lets you choose recipe photos from your library."
@@ -34,7 +34,7 @@
         "foregroundImage": "./assets/appearance/black.png",
         "backgroundColor": "#111111"
       },
-      "versionCode": 31
+      "versionCode": 32
     },
     "web": {
       "bundler": "metro",

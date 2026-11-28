@@ -52,6 +52,9 @@ test("native purchase uses store-localized price and never displays web coupons"
   const { screen, close } = setup();
   try {
     await screen.findByText("Premium EUR 9,99/month");
+    expect(screen.getByText("Paid subscriptions renew monthly until cancelled. Price and applicable tax are shown before purchase.")).toBeTruthy();
+    expect(screen.getByLabelText("Subscription terms of service")).toBeTruthy();
+    expect(screen.getByLabelText("Subscription privacy policy")).toBeTruthy();
     expect(screen.queryByLabelText("Premium coupon code")).toBeNull();
     fireEvent.press(screen.getByLabelText("Subscribe to Premium"));
     await waitFor(() => expect(storeAdapter.buy).toHaveBeenCalledWith(config, { id: "premium", price: "EUR 9,99" }));

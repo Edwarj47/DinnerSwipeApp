@@ -2,13 +2,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import { SubscriptionPanel } from "@/features/subscription/SubscriptionPanel";
 import { apiFetch } from "@/services/api";
+import { PremiumStatus } from "@/services/types";
 
 jest.mock("@expo/vector-icons", () => ({ Ionicons: () => null }));
 jest.mock("@/services/api", () => ({ apiFetch: jest.fn() }));
 
-function setup(sent: boolean) {
+function setup(sent: boolean, status: Partial<PremiumStatus> = {}) {
   jest.mocked(apiFetch).mockImplementation(async path => path.endsWith("resend-verification") ? { sent }
-    : { basic_active: true, premium_active: false, welcome_eligible: true, welcome_requires_verification: true });
+    : { basic_active: true, premium_active: false, welcome_eligible: true, welcome_requires_verification: true, ...status });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { gcTime: 0 } } });
   const screen = render(<QueryClientProvider client={client}><SubscriptionPanel /></QueryClientProvider>);
   return { screen, close: () => { screen.unmount(); client.clear(); } };
@@ -33,7 +34,18 @@ test("a skipped email delivery never claims the message was sent", async () => {
   try {
     await screen.findByText("30 days of Premium, on us");
     fireEvent.press(screen.getByLabelText("Resend verification email"));
-    await screen.findByText("We could not send a verification email. Try again later or contact support.");
+    await screen.findByText("Email not sent. Try again or contact support.");
     expect(screen.queryByText("Verification email sent.")).toBeNull();
+  } finally { close(); }
+});
+
+test("active welcome access keeps the no-charge message without prompting verification again", async () => {
+  const { screen, close } = setup(true, { premium_active: true, welcome_active: true,
+    welcome_eligible: false, welcome_days_remaining: 24, welcome_ends_at: "2026-12-13T12:00:00Z" });
+  try {
+    await screen.findByText(/Complimentary Premium: 24 days left\./);
+    expect(screen.getByText(/No card or automatic charge\./)).toBeTruthy();
+    expect(screen.queryByLabelText("Resend verification email")).toBeNull();
+    expect(jest.mocked(apiFetch).mock.calls.every(([path]) => path.endsWith("subscription/status"))).toBe(true);
   } finally { close(); }
 });

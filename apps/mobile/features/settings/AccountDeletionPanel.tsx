@@ -67,8 +67,8 @@ function AuthenticatedDeletionPanel({ owner }: { owner: string }) {
 
   return <View style={styles.panel}>
     <Text style={styles.title}>Delete account request</Text>
-    <Text style={styles.meta}>This requests deletion of your Dinner Swipe account and associated data. Requests currently require manual review; submitting this form does not erase your account immediately.</Text>
-    <Text style={styles.meta}>A request does not cancel a subscription. Billing and shared group data must be resolved during review.</Text>
+    <Text style={styles.meta}>Request deletion of your account and data. Your account stays active until review is complete.</Text>
+    <Text style={styles.meta}>Subscriptions must be cancelled separately.</Text>
     {pending ? <View style={styles.receipt}>
       <Text accessibilityLiveRegion="polite" style={styles.receiptTitle}>Deletion request pending review</Text>
       {receipt.data?.requested_at ? <Text style={styles.meta}>Requested {new Date(receipt.data.requested_at).toLocaleDateString()}</Text> : null}
@@ -130,15 +130,14 @@ function EraseAccountForm({ owner, preflight }: { owner: string; preflight: Eras
   });
   return <View style={styles.panel}>
     <Text style={styles.title}>Delete account</Text>
-    <Text style={styles.meta}>This permanently removes your account, private recipes, nutrition and workout logs, settings, and pending changes. Your sessions will be signed out.</Text>
-    <Text style={styles.meta}>Your original shared recipes and workouts will also be removed. Other members' independently saved copies and personal logs remain. Account deletion does not cancel an existing subscription.</Text>
-    {preflight.billing_acknowledgement_required ? <Text style={styles.meta}>Cancel renewal with your purchasing provider if needed. You can delete now without waiting for cancellation, but a deleted account's purchases cannot automatically move to a new Dinner Swipe account.</Text> : null}
+    <Text style={styles.meta}>This permanently deletes your account, personal data and original shared recipes and workouts. Other members' independently saved copies and logs remain.</Text>
+    {preflight.billing_acknowledgement_required ? <Text style={styles.meta}>Purchases cannot transfer to a new account.</Text> : null}
     {preflight.billing_providers?.filter(provider => provider === "apple" || provider === "google").map(provider => <Button key={provider} label={provider === "apple" ? "Apple subscriptions" : "Google Play subscriptions"} icon="open-outline" onPress={() => { void openStore(provider); }} disabled={request.isPending} />)}
-    {linkFailed ? <Text accessibilityRole="alert" style={styles.error}>Unable to open subscriptions. Open your purchasing store's account settings to manage renewal.</Text> : null}
+    {linkFailed ? <Text accessibilityRole="alert" style={styles.error}>Open your store's subscription settings to manage renewal.</Text> : null}
     {preflight.ownership_transfers.map(group => <Text key={group.id} style={styles.error}>Transfer ownership of {group.name} before continuing.</Text>)}
     {preflight.personal_space_requires_review ? <Text style={styles.error}>Your Personal space has another member. Contact dinnerswipe@dcss.dev before deleting it.</Text> : null}
     {preflight.billing_acknowledgement_required ? <View style={styles.acknowledgement}>
-      <Text style={[styles.meta, { flex: 1 }]}>I understand that deleting my account does not cancel billing. I can manage any existing renewal through its payment provider.</Text>
+      <Text style={[styles.meta, { flex: 1 }]}>I understand deletion does not cancel my subscription.</Text>
       <Switch accessibilityLabel="Acknowledge ongoing subscription billing" value={billingAcknowledged} onValueChange={setBillingAcknowledged} disabled={request.isPending} />
     </View> : null}
     <Text style={styles.label}>Current password</Text>

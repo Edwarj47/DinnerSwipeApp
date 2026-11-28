@@ -13,6 +13,11 @@ test("sealed current configuration prepares AAB and device IPA without changing 
   assert.equal(preflight(root, "ios").artifact, "ipa");
 });
 
+test("iOS submissions target the owner-created App Store Connect record", () => {
+  assert.equal(eas.submit.production.ios.ascAppId, "6840451715");
+  assert.deepEqual(Object.keys(eas.submit.production.ios), ["ascAppId"]);
+});
+
 test("unknown platform and changed package identifiers fail closed", () => {
   assert.throws(() => checkStoreConfig(config, eas, "all"), /Choose/);
   for (const platform of ["android", "ios"]) {

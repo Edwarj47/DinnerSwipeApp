@@ -37,6 +37,9 @@ test("permanent erasure requires confirmation, clears only the bound account and
   try {
     await screen.findByLabelText("Permanently delete account");
     expect(screen.getByLabelText("Permanently delete account")).toBeDisabled();
+    expect(screen.getByText("This permanently deletes your account, personal data and original shared recipes and workouts. Other members' independently saved copies and logs remain.")).toBeTruthy();
+    expect(screen.queryByText("Purchases cannot transfer to a new account.")).toBeNull();
+    expect(screen.queryByLabelText("Acknowledge ongoing subscription billing")).toBeNull();
     confirm(screen);
     fireEvent.press(screen.getByLabelText("Permanently delete account"));
     await waitFor(() => expect(clearAuthTokens).toHaveBeenCalledTimes(1));
@@ -53,6 +56,8 @@ test("billing acknowledgement and group ownership block premature confirmation",
   const screen = setup({ ...preflight, billing_acknowledgement_required: true });
   try {
     await screen.findByLabelText("Permanently delete account"); confirm(screen);
+    expect(screen.getByText("Purchases cannot transfer to a new account.")).toBeTruthy();
+    expect(screen.getByText("I understand deletion does not cancel my subscription.")).toBeTruthy();
     expect(screen.getByLabelText("Permanently delete account")).toBeDisabled();
     fireEvent(screen.getByLabelText("Acknowledge ongoing subscription billing"), "valueChange", true);
     expect(screen.getByLabelText("Permanently delete account")).toBeEnabled();

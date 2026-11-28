@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { Button } from "@/components/Button";
@@ -14,6 +14,8 @@ import { AiRecipeJob } from "./aiRecipeTypes";
 import { appendRecipeImage, RecipeImage, RecipePhotoPicker } from "./RecipePhotoPicker";
 import { NutritionFields } from "./NutritionFields";
 import { RecipePhoto } from "./RecipePhoto";
+import { RecipeFinishingTouches } from "./RecipeFinishingTouches";
+import { hasRecipeFeedback } from "./recipeFeedback";
 import { EMPTY_NUTRITION, nutritionInputs, parseNutrition } from "./recipeNutrition";
 
 function splitLines(value: string) {
@@ -48,13 +50,21 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
   const [ingredients, setIngredients] = useState(initialRecipe?.ingredients.map(item => item.original_text).join("\n") ?? draft?.ingredients.join("\n") ?? "");
   const [instructions, setInstructions] = useState(initialRecipe?.instructions.map(item => item.text).join("\n") ?? draft?.instructions.join("\n") ?? "");
   const [status, setStatus] = useTransientMessage();
+  const [savedRecipe, setSavedRecipe] = useState<Recipe | null>(null);
+  const [reviewRecipe, setReviewRecipe] = useState<Recipe | null>(null);
+  const [nameTouched, setNameTouched] = useState(false);
+  const [servingsTouched, setServingsTouched] = useState(false);
+  const saving = useRef(false);
+  const completing = useRef(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [nutrition, setNutrition] = useState(() => nutritionInputs(initial?.nutrition));
   const [nutritionBasis, setNutritionBasis] = useState<"serving" | "recipe">(draft?.nutrition_basis ?? "serving");
   const ingredientRows = splitLines(ingredients);
   const instructionRows = splitLines(instructions);
-  const hasRequiredFields = name.trim().length > 1 && Number.isInteger(Number(servings)) && Number(servings) >= 1 && Number(servings) <= 30;
-  const editingOwned = Boolean(initialRecipe?.can_edit);
+  const validServings = Number.isInteger(Number(servings)) && Number(servings) >= 1 && Number(servings) <= 30;
+  const hasRequiredFields = name.trim().length > 1 && validServings;
+  const targetRecipe = savedRecipe ?? initialRecipe;
+  const editingOwned = Boolean(targetRecipe?.can_edit);
   const validTiming = [prepMinutes, cookMinutes].every(value => !value.trim() ||
     (Number.isInteger(Number(value)) && Number(value) >= 0 && Number(value) <= 1440));
   const totalMinutes = prepMinutes.trim() || cookMinutes.trim()
@@ -74,7 +84,7 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
 
   const create = useMutation({
     mutationFn: () => {
-      const path = editingOwned ? `/api/v1/recipes/${initialRecipe!.id}` : initialDraft ? `/api/v1/ai-recipes/${initialDraft.id}/approve` : "/api/v1/recipes";
+      const path = editingOwned ? `/api/v1/recipes/${targetRecipe!.id}` : initialDraft ? `/api/v1/ai-recipes/${initialDraft.id}/approve` : "/api/v1/recipes";
       return apiFetch<Recipe>(path, {
         method: editingOwned ? "PUT" : "POST",
         body: JSON.stringify({
@@ -87,70 +97,111 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
           total_minutes: totalMinutes,
           difficulty,
           meal_type: mealType,
-          cuisine: initialRecipe?.cuisine ?? null,
+          cuisine: targetRecipe?.cuisine ?? null,
           source_url: sourceUrl || null,
           source_title: sourceTitle || null,
           tags: listFromText(tags),
           ingredients: ingredientRows.map((original_text, index) => {
-            const original = initialRecipe?.ingredients[index];
+            const original = targetRecipe?.ingredients[index];
             return original?.original_text === original_text ? { ...original, sort_order: index } : { original_text, sort_order: index };
           }),
           instructions: instructionRows.map((text, index) => {
-            const original = initialRecipe?.instructions[index];
+            const original = targetRecipe?.instructions[index];
             return original?.text === text ? { ...original, step_number: index + 1 } : { text, step_number: index + 1 };
           }),
-          source_type: editingOwned ? initialRecipe!.source_type : "manual",
-          ...(!initialRecipe?.calculator_id ? { nutrition: parseNutrition(nutrition, nutritionBasis === "recipe" ? Number(servings) : 1) } : {}),
-          ...(!editingOwned && initialRecipe?.calculator_id ? { calculator_source_id: initialRecipe.calculator_id } : {}),
+          source_type: editingOwned ? targetRecipe!.source_type : "manual",
+          ...(!targetRecipe?.calculator_id ? { nutrition: parseNutrition(nutrition, nutritionBasis === "recipe" ? Number(servings) : 1) } : {}),
+          ...(!editingOwned && targetRecipe?.calculator_id ? { calculator_source_id: targetRecipe.calculator_id } : {}),
           accept_placeholder_photo: !photoUrl
         })
       });
     },
     onSuccess: async updated => {
-      if (initialRecipe) {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["recipes"] }),
-          queryClient.invalidateQueries({ queryKey: ["weekly-plan"] }),
-          queryClient.invalidateQueries({ queryKey: ["grocery"] }),
-          queryClient.invalidateQueries({ queryKey: ["vote-options"] })
-        ]);
-        setStatus(editingOwned ? "Recipe updated." : "Recipe copy saved.");
-        onSaved?.(updated);
+      if (!initialRecipe && hasRecipeFeedback(updated) && !updated.feedback_completed) {
+        setSavedRecipe(updated);
+        setReviewRecipe(updated);
+        setStatus("Recipe saved.");
+        completeReview.reset();
+        await refreshRecipeQueries();
         return;
       }
-      setName("");
-      setDescription("");
-      setPhotoUrl("");
-      setMealType("dinner");
-      setDifficulty("easy");
-      setServings("4");
-      setPrepMinutes("");
-      setCookMinutes("");
-      setTimingEdited(true);
-      setTags("");
-      setSourceUrl("");
-      setSourceTitle("");
-      setIngredients("");
-      setInstructions("");
-      setNutrition(EMPTY_NUTRITION);
-      setNutritionBasis("serving");
-      setStatus("Recipe saved. It is ready for planning.");
-      await queryClient.invalidateQueries({ queryKey: ["recipes"] });
-      onSaved?.(updated);
+      await finishSave(updated);
     },
     onMutate: () => setStatus(""),
-    onError: () => setStatus("")
+    onError: () => setStatus(""),
+    onSettled: () => { saving.current = false; }
   });
-  const canSave = hasRequiredFields && validTiming && (totalMinutes ?? 0) <= 1440 && !create.isPending && !photoBusy;
+
+  const completeReview = useMutation({
+    mutationFn: async (recipe: Recipe) => {
+      const recipes = await apiFetch<Recipe[]>("/api/v1/recipes/feedback-preferences", {
+        method: "PUT", body: JSON.stringify({ recipe_ids: [recipe.id], action: "complete" })
+      });
+      const completed = recipes.find(item => item.id === recipe.id && item.feedback_completed);
+      if (!completed) throw new Error("Recipe saved. Review completion was not confirmed. Try again.");
+      return completed;
+    },
+    onSuccess: finishSave,
+    onSettled: () => { completing.current = false; }
+  });
+
+  async function refreshRecipeQueries() {
+    await Promise.all(["recipes", "weekly-plan", "grocery", "vote-options"].map(key =>
+      queryClient.invalidateQueries({ queryKey: [key] })));
+  }
+
+  async function finishSave(updated: Recipe) {
+    setReviewRecipe(null);
+    setSavedRecipe(null);
+    if (initialRecipe) {
+      await refreshRecipeQueries();
+      setStatus(editingOwned ? "Recipe updated." : "Recipe copy saved.");
+      onSaved?.(updated);
+      return;
+    }
+    setName("");
+    setNameTouched(false);
+    setServingsTouched(false);
+    setDescription("");
+    setPhotoUrl("");
+    setMealType("dinner");
+    setDifficulty("easy");
+    setServings("4");
+    setPrepMinutes("");
+    setCookMinutes("");
+    setTimingEdited(true);
+    setTags("");
+    setSourceUrl("");
+    setSourceTitle("");
+    setIngredients("");
+    setInstructions("");
+    setNutrition(EMPTY_NUTRITION);
+    setNutritionBasis("serving");
+    setStatus("Recipe saved. It is ready for planning.");
+    await refreshRecipeQueries();
+    onSaved?.(updated);
+  }
+  const canSave = hasRequiredFields && validTiming && (totalMinutes ?? 0) <= 1440
+    && !create.isPending && !completeReview.isPending && !reviewRecipe && !photoBusy;
+  function save() {
+    if (!canSave || saving.current) return;
+    saving.current = true;
+    create.mutate();
+  }
+  function complete() {
+    if (!reviewRecipe || reviewRecipe.validation_status !== "approved" || saving.current || completing.current) return;
+    completing.current = true;
+    completeReview.mutate(reviewRecipe);
+  }
 
   return (
     <View style={styles.panel}>
       <View style={styles.header}>
-        <Text style={styles.title}>{initialRecipe ? editingOwned ? "Edit recipe" : "Customize recipe" : initialDraft ? "Review recipe" : "Create recipe"}</Text>
-        {!initialRecipe ? <Text style={styles.badge}>{initialDraft ? "AI draft" : "Manual"}</Text> : null}
+        <Text style={styles.title}>{targetRecipe ? editingOwned ? "Edit recipe" : "Customize recipe" : initialDraft ? "Review recipe" : "Create recipe"}</Text>
+        {!targetRecipe ? <Text style={styles.badge}>{initialDraft ? "AI draft" : "Manual"}</Text> : null}
       </View>
       <Text style={styles.fieldLabel}>Name</Text>
-      <TextInput accessibilityLabel="Recipe name" value={name} onChangeText={setName} placeholder="Recipe name" style={styles.input} />
+      <TextInput accessibilityLabel="Recipe name" value={name} onChangeText={setName} onBlur={() => setNameTouched(true)} placeholder="Recipe name" style={styles.input} />
       <Text style={styles.fieldLabel}>Description</Text>
       <TextInput accessibilityLabel="Recipe description" value={description} onChangeText={setDescription} placeholder="Short description" multiline style={[styles.input, styles.area]} />
       <Text style={styles.fieldLabel}>Recipe photo</Text>
@@ -169,7 +220,7 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
           ["Cook minutes", cookMinutes, (value: string) => { setTimingEdited(true); setCookMinutes(value); }, true]
         ] as const).map(([label, value, setter, numeric]) => <View key={label} style={styles.gridInput}>
           <Text style={styles.fieldLabel}>{label}</Text>
-          <TextInput accessibilityLabel={label} value={value} onChangeText={setter} keyboardType={numeric ? "number-pad" : "default"} style={styles.input} />
+          <TextInput accessibilityLabel={label} value={value} onChangeText={setter} onBlur={label === "Servings" ? () => setServingsTouched(true) : undefined} keyboardType={numeric ? "number-pad" : "default"} style={styles.input} />
         </View>)}
       </View>
       <Text style={styles.fieldLabel}>Total minutes</Text>
@@ -187,19 +238,22 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
       <TextInput accessibilityLabel="Ingredients" value={ingredients} onChangeText={setIngredients} placeholder="Ingredients, one per line" multiline style={[styles.input, styles.area]} />
       <Text style={styles.fieldLabel}>Instructions (optional)</Text>
       <TextInput accessibilityLabel="Instructions" value={instructions} onChangeText={setInstructions} placeholder="Instructions, one step per line" multiline style={[styles.input, styles.area]} />
-      {!initialRecipe?.calculator_id ? <><Text style={styles.title}>Nutrition (optional)</Text>
+      {!targetRecipe?.calculator_id ? <><Text style={styles.title}>Nutrition (optional)</Text>
       <SegmentedControl accessibilityLabel="Nutrition amounts" value={nutritionBasis} onChange={setNutritionBasis}
         options={[{ label: "Per serving", value: "serving" }, { label: "Whole recipe", value: "recipe" }]} />
       <NutritionFields value={nutrition} onChange={setNutrition} />
       </> : null}
       <View style={styles.summary}>
         <Text style={styles.meta}>{ingredientRows.length} ingredient{ingredientRows.length === 1 ? "" : "s"} • {instructionRows.length} step{instructionRows.length === 1 ? "" : "s"}</Text>
-        {!hasRequiredFields ? <Text style={styles.warning}>Enter a name and use 1-30 servings.</Text> : null}
+        {(nameTouched && name.trim().length < 2) || (servingsTouched && !validServings) ? <Text accessibilityRole="alert" style={styles.warning}>Enter a name and use 1-30 servings.</Text> : null}
       </View>
       {onCancel ? <Button label="Cancel editing" icon="close" disabled={create.isPending} onPress={onCancel} /> : null}
-      <Button label={create.isPending ? "Saving..." : initialRecipe && !editingOwned ? "Save a copy" : "Save recipe"} icon="save" variant="primary" disabled={!canSave} onPress={() => create.mutate()} />
+      <Button label={create.isPending ? "Saving..." : initialRecipe && !editingOwned ? "Save a copy" : "Save recipe"} icon="save" variant="primary" disabled={!canSave} onPress={save} />
       {create.error ? <Text accessibilityRole="alert" style={styles.warning}>{create.error instanceof Error ? create.error.message : "Unable to save recipe."}</Text> : null}
       {status ? <Text style={styles.status}>{status}</Text> : null}
+      {reviewRecipe ? <RecipeFinishingTouches recipe={reviewRecipe} busy={create.isPending || completeReview.isPending}
+        error={completeReview.error ? completeReview.error instanceof Error ? completeReview.error.message : "Unable to complete the review. Try again." : undefined}
+        onEdit={() => { if (!saving.current && !completing.current) { setReviewRecipe(null); completeReview.reset(); } }} onComplete={complete} /> : null}
     </View>
   );
 }

@@ -15,6 +15,7 @@ import { UrlRecycleBinPanel } from "@/features/ingestion/UrlRecycleBinPanel";
 import { ManualRecipePanel } from "@/features/recipes/ManualRecipePanel";
 import { RecipeDetailSheet } from "@/features/recipes/RecipeDetailSheet";
 import { RecipeLibrarySection } from "@/features/recipes/RecipeLibrarySection";
+import { hasRecipeFeedback } from "@/features/recipes/recipeFeedback";
 import { FeedbackAction, RecipeFeedbackSection } from "@/features/recipes/RecipeFeedbackSection";
 import { useTransientMessage } from "@/components/useTransientMessage";
 import { apiFetch } from "@/services/api";
@@ -114,12 +115,7 @@ function NutritionRecipesScreen() {
     }
   });
   const recipes = review.data?.pages.flat() ?? [];
-  const reviewRecipes = recipes.filter((recipe) =>
-    recipe.validation_status !== "approved" ||
-    recipe.validation_warnings.length > 0 ||
-    recipe.duplicate_status !== "new" ||
-    ["requires_review", "missing", "rejected"].includes(recipe.image_status)
-  );
+  const reviewRecipes = recipes.filter(hasRecipeFeedback);
   const attentionRecipes = reviewRecipes.filter(recipe => !recipe.feedback_ignored && !recipe.feedback_completed);
   const selectedIds = selectedFeedbackIds.filter(id => attentionRecipes.some(recipe => recipe.id === id));
   function toggleFeedbackSelection(recipe: Recipe) {

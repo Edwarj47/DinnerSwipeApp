@@ -12,7 +12,6 @@ export function PremiumPurchaseActions({ status }: { status?: PremiumStatus }) {
     && !status.external_subscription_active;
   return <View style={{ gap: 8 }}>
     <Text style={{ color: colors.ink }}>Premium {billing.price ? `${billing.price}/month` : "subscription unavailable"}</Text>
-    <Text style={{ color: colors.muted }}>Basic stays free.</Text>
     <SubscriptionDisclosures />
     <Button label="Subscribe to Premium" icon="card" variant="primary"
       disabled={!canBuy || !billing.available || billing.busy} onPress={() => { void billing.buy(); }} />
