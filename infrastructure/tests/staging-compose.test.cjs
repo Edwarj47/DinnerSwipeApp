@@ -98,6 +98,10 @@ test("actual staging Compose renders isolated databases, secrets, ports and dige
     ])
       assert.equal(resolved.services.api.environment[key], "");
     assert.equal(resolved.services.api.read_only, true);
+    for (const name of ["api", "web"])
+      assert.deepEqual(resolved.services[name].tmpfs, [
+        "/tmp:size=64m,mode=1777",
+      ]);
     assert.equal(resolved.services.postgres.ports, undefined);
     assert(!JSON.stringify(resolved.services).includes("/backups/"));
   } finally {

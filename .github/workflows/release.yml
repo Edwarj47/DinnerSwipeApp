@@ -16,6 +16,31 @@ on:
       manifest_digest:
         description: Production only - SHA256 of the exact manifest verified on staging
         required: false
+      migrations:
+        description: Explicitly approve reviewed forward migrations (host policy must also allow them)
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      sha:
+        type: string
+        required: true
+      target:
+        type: string
+        required: true
+      scope:
+        type: string
+        required: true
+      manifest_digest:
+        type: string
+        default: ""
+      migrations:
+        type: boolean
+        default: false
+    outputs:
+      manifest:
+        description: Immutable candidate manifest digest
+        value: ${{ jobs.deploy.outputs.manifest }}
 permissions:
   contents: read
   actions: read
@@ -32,7 +57,7 @@ jobs:
       actions: read
       packages: write
     outputs:
-      manifest: ${{ steps.manifest.outputs.digest }}
+      manifest: ${{ steps.existing.outputs.digest || steps.manifest.outputs.digest }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -49,9 +74,23 @@ jobs:
         env:
           SOURCE_SHA: ${{ inputs.sha }}
         run: git checkout --detach "$SOURCE_SHA"
-      - run: npm ci --prefix infrastructure/smoke
-      - run: cd infrastructure/smoke && npx playwright install --with-deps chromium
+      - name: Reuse the original immutable candidate on retries
+        id: existing
+        env:
+          SOURCE_SHA: ${{ inputs.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f infrastructure/scripts/reuse-candidate.cjs ]; then
+            node infrastructure/scripts/reuse-candidate.cjs
+          else
+            printf 'reused=false\nsame_run=false\n' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.existing.outputs.reused != 'true'
+        run: npm ci --prefix infrastructure/smoke
+      - if: steps.existing.outputs.reused != 'true'
+        run: cd infrastructure/smoke && npx playwright install --with-deps chromium
       - name: Build immutable candidate images
+        if: steps.existing.outputs.reused != 'true'
         env:
           SOURCE_SHA: ${{ inputs.sha }}
         run: |
@@ -59,14 +98,17 @@ jobs:
           docker build --label org.opencontainers.image.revision="$SOURCE_SHA" -f infrastructure/docker/web.Dockerfile -t "ghcr.io/edwarj47/dinnerswipeapp/web:$SOURCE_SHA" .
           docker run -d --name dinner-release-candidate --read-only --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp:size=64m -p 127.0.0.1:19233:8080 "ghcr.io/edwarj47/dinnerswipeapp/web:$SOURCE_SHA"
       - run: npm test --prefix infrastructure/smoke
+        if: steps.existing.outputs.reused != 'true'
         env:
           SMOKE_ORIGIN: http://127.0.0.1:19233
       - name: Authenticate registry
+        if: steps.existing.outputs.reused != 'true'
         env:
           REGISTRY_TOKEN: ${{ github.token }}
           REGISTRY_USER: ${{ github.actor }}
         run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin
       - name: Publish reviewed candidate and manifest
+        if: steps.existing.outputs.reused != 'true'
         id: manifest
         env:
           SOURCE_SHA: ${{ inputs.sha }}
@@ -85,6 +127,7 @@ jobs:
           fs.appendFileSync(process.env.GITHUB_OUTPUT,`digest=${crypto.createHash('sha256').update(bytes).digest('hex')}\n`);
           NODE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.existing.outputs.same_run != 'true'
         with:
           name: reviewed-release-manifest
           path: release-manifest.json
@@ -116,16 +159,35 @@ jobs:
           printf 'digest=%s\n' "$DIGEST" >> "$GITHUB_OUTPUT"
   deploy:
     needs: [candidate, promote]
-    if: always() && (needs.candidate.result == 'success' || needs.promote.result == 'success')
+    if: ${{ !cancelled() && (needs.candidate.result == 'success' || needs.promote.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      packages: read
     environment: ${{ inputs.target }}
+    outputs:
+      manifest: ${{ steps.deployed.outputs.manifest }}
     steps:
       - name: Require activated protected environment
         env:
           ENABLED: ${{ vars.DINNER_RELEASE_ENABLED }}
-        run: test "$ENABLED" = reviewed-v1
+        run: test "$ENABLED" = reviewed-v1 || test "$ENABLED" = reviewed-v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Retrieve the exact candidate manifest for the OIDC ingress
+        if: vars.DINNER_RELEASE_ENABLED == 'reviewed-v2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name reviewed-release-manifest --dir .
       - name: Call the restricted host control plane
+        id: deployed
         env:
           DEPLOY_KEY: ${{ secrets.DINNER_DEPLOY_KEY }}
           KNOWN_HOSTS: ${{ secrets.DINNER_DEPLOY_KNOWN_HOSTS }}
@@ -135,6 +197,9 @@ jobs:
           SOURCE_SHA: ${{ inputs.sha }}
           MANIFEST_DIGEST: ${{ needs.candidate.outputs.manifest || needs.promote.outputs.manifest }}
           SCOPE: ${{ inputs.scope }}
+          PROTOCOL: ${{ vars.DINNER_RELEASE_ENABLED }}
+          APPROVED_MIGRATIONS: ${{ inputs.migrations }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ && "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
@@ -145,4 +210,9 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/dinner-ssh/known_hosts"
           chmod 600 "$RUNNER_TEMP/dinner-ssh/key" "$RUNNER_TEMP/dinner-ssh/known_hosts"
           trap 'rm -f "$RUNNER_TEMP/dinner-ssh/key" "$RUNNER_TEMP/dinner-ssh/known_hosts"' EXIT
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/dinner-ssh/known_hosts" -i "$RUNNER_TEMP/dinner-ssh/key" "$DEPLOY_USER@$DEPLOY_HOST" "release-v1 $TARGET $SOURCE_SHA $MANIFEST_DIGEST $SCOPE"
+          if [ "$PROTOCOL" = reviewed-v2 ]; then
+            node infrastructure/scripts/release-transport.cjs
+          else
+            ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o UserKnownHostsFile="$RUNNER_TEMP/dinner-ssh/known_hosts" -i "$RUNNER_TEMP/dinner-ssh/key" "$DEPLOY_USER@$DEPLOY_HOST" "release-v1 $TARGET $SOURCE_SHA $MANIFEST_DIGEST $SCOPE"
+          fi
+          printf 'manifest=%s\n' "$MANIFEST_DIGEST" >> "$GITHUB_OUTPUT"

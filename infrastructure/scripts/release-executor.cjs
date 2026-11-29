@@ -301,9 +301,11 @@ async function execute(request) {
     DINNER_API_IMAGE: m.api,
     DINNER_WEB_IMAGE: m.web,
     DINNER_STAGING_ENV_FILE: config.environmentFile,
+    ...(config.githubOidcEnabled ? { DOCKER_CONFIG: `/var/lib/dinner-swipe/registry-auth/${request.tier}/${request.sha}` } : {}),
   });
   const compose = (...args) => run([...base, ...args], { env: environment });
   try {
+    if (config.githubOidcEnabled) contract.privateFile(`${environment.DOCKER_CONFIG}/config.json`);
     base = [
       "compose",
       "--project-name",
@@ -401,7 +403,7 @@ async function execute(request) {
     for (const image of new Set(
       services.map((service) => (service.endsWith("web") ? m.web : m.api)),
     )) {
-      run(["pull", image]);
+      run(["pull", image], { env: environment });
       if (
         run([
           "image",

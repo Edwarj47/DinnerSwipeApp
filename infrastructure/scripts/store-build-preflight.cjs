@@ -9,6 +9,13 @@ function checkStoreConfig(config, eas, platform) {
       || ![undefined, "store"].includes(profile.distribution)) {
     throw new Error("Production must be a standalone store build, not internal distribution.");
   }
+  const override = profile[platform] || {};
+  for (const key of ["extends", "distribution", "channel", "environment", "developmentClient", "env", "withoutCredentials", "credentialsSource"]) {
+    if (Object.hasOwn(override, key)) throw new Error(`Review platform-specific store override: ${key}`);
+  }
+  if (profile.withoutCredentials === true || ![undefined, "remote"].includes(profile.credentialsSource)) {
+    throw new Error("Store automation requires existing managed signing credentials.");
+  }
   if (profile.channel !== "production" || profile.environment !== "production") {
     throw new Error("Store builds require the production channel and environment.");
   }

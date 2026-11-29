@@ -1,0 +1,109 @@
+# Unified Release
+
+## Daily Use
+
+Push reviewed changes to `main`, wait for all six CI jobs, then use
+**Actions > Release > Run workflow**. Ordinary pushes do not deploy or use Expo
+native build quota.
+
+- **Plan** reports changed components without deploying or publishing.
+- **Release** checks prerequisites, builds and tests immutable API/web images on
+  staging, promotes the same digests, then updates the selected mobile platforms.
+- Select both platforms, Android, iOS, or skip mobile. Baselines are independent:
+  an excluded platform keeps its unreleased changes for the next run.
+- New native binaries require the **native builds** checkbox. Compatible JS
+  changes use OTA. Native changes still require a reviewed version bump and seal.
+- Forward migrations require their own checkbox, protected approval and host
+  permission. No automatic database downgrade or data restoration is included.
+
+Android uses an AAB on **Google Play internal testing**; iOS uses an IPA uploaded
+to **TestFlight**. Public store publication, paid-plan upgrades, signing rotation
+and billing activation are excluded. APKs remain available through the explicit
+**Android Preview** workflow.
+
+The first release is conservative because no verified baseline exists. Later
+runs use successful main-branch release receipts, retained for 90 days. Missing
+or expired evidence causes conservative work, not silently skipped deployment.
+Expo upload completion is not store processing, tester installation or device UAT.
+
+## GitHub Setup
+
+Authenticate privately on the VPS, never through chat:
+
+```bash
+gh auth login --hostname github.com --git-protocol ssh --web --skip-ssh-key
+node infrastructure/scripts/configure-release-github.cjs
+node infrastructure/scripts/configure-release-github.cjs --apply
+```
+
+The tool verifies administrator access to this exact repository, backs up existing
+settings and prepares `release`, `staging` and `production` environments: main-only,
+owner review, no administrator bypass. The solo owner can approve their own run.
+Conflicting existing protection stops for manual reconciliation. The Expo token
+is transferred by stdin into the protected `release` secret, never printed.
+New activation flags remain disabled until the corresponding checks pass.
+
+| Protected Release Variable                   | Required Evidence                                                   |
+| -------------------------------------------- | ------------------------------------------------------------------- |
+| `DINNER_UNIFIED_RELEASE_ENABLED=reviewed-v1` | Selected release prerequisites verified                             |
+| `DINNER_VPS_RELEASE_READY=reviewed-v1`       | Restricted host setup, staging TLS and promotion/rollback rehearsal |
+| `DINNER_MOBILE_RELEASE_ENABLED=testing-v1`   | Production Expo environment, channels and managed signing           |
+| `DINNER_ANDROID_SUBMIT_READY=true`           | Managed Play service account and internal submission                |
+| `DINNER_IOS_SUBMIT_READY=true`               | Managed App Store Connect submission credentials                    |
+
+Each VPS environment needs `DINNER_RELEASE_ENABLED=reviewed-v2`,
+`DINNER_DEPLOY_HOST`, `DINNER_DEPLOY_USER`, and separate protected
+`DINNER_DEPLOY_KEY` / `DINNER_DEPLOY_KNOWN_HOSTS` secrets. Application/provider
+secrets stay on the VPS.
+
+## Host And Staging
+
+The OIDC ingress extends the executor in [reviewed-cicd.md](reviewed-cicd.md).
+Install reviewed scripts root-owned under `/opt/dinner-swipe-release`, outside the
+writable checkout. Use tier-bound forced SSH keys, no general shell, forwarding,
+PTY, Docker group membership or unrestricted sudo. Do not use a privileged
+self-hosted GitHub runner on this shared VPS.
+
+The ingress verifies GitHub's RSA signature, issuer/audience, immutable repository
+and owner IDs, main/source/workflow/environment, short expiry and single-use
+identity. A bounded digest-checked manifest receives a 15-minute exact-scope
+approval. Production still requires staging proof for those exact image digests.
+The per-tier root configuration must explicitly enable OIDC and may separately
+allow approved migrations.
+
+The short-lived job package token travels through encrypted SSH stdin to a
+private root-owned Docker authentication file, removed by the durable job on
+completion. It is excluded from process arguments, manifests, approvals and logs.
+No long-lived registry password or application secret is stored in GitHub.
+
+Owner-approved staging origin: `https://staging.dinner.dcss.dev`. DNS is at
+GoDaddy: `A staging.dinner -> 187.77.15.246`. Do not modify the unrelated Hostinger
+zone or production DNS.
+
+With both cooperative claims held, the one-time operator bootstrap is:
+
+```bash
+sudo node infrastructure/scripts/bootstrap-staging.cjs --prepare
+sudo node infrastructure/scripts/bootstrap-staging.cjs --start
+```
+
+Preparation refuses to replace credentials or existing volumes. Start uses only
+the existing production **image IDs**, never its environment or data, to create an
+empty staging schema. This is not reviewed-candidate promotion evidence. Separate
+database/media volumes and an internal API/database network are enforced; only
+the static proxy joins the dedicated loopback edge network. Providers, billing,
+cleanup and worker jobs remain disabled. Account deletion tests affect staging
+only. Verify local health and backup before configuring private TLS access and
+`noindex`. Public TLS, owner UAT and restore rehearsal are distinct activation gates.
+
+## Retry And Recovery
+
+Use **Re-run failed jobs** rather than a new release for the same SHA. Existing
+native builds/submissions are reconciled by ID, source, runtime and platform.
+Active jobs are resumed. Incompatible runtimes, reused build numbers, failed or
+ambiguous provider requests and unexpected channel mappings stop for review.
+No automatic paid fallback, signing change or duplicate deployment is permitted.
+
+VPS journals and verified database/media/environment backups remain private.
+Eligible failures roll back only affected images. A timeout is an unknown outcome;
+inspect the existing durable job before dispatching another release.

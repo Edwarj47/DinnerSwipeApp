@@ -209,13 +209,18 @@ function stagingResolved(resolved, env) {
   for (const value of Object.values(resolved.volumes || {}))
     if (value.external || !/^dinner-swipe-staging_/.test(value.name || ""))
       throw Error("Staging cannot mount production or external volumes");
-  for (const value of Object.values(resolved.networks || {}))
+  for (const [name, value] of Object.entries(resolved.networks || {}))
     if (
       value.external ||
-      value.internal !== true ||
+      !["private", "edge"].includes(name) ||
+      (name === "private" ? value.internal !== true : value.internal === true || value.driver !== "bridge" || value.driver_opts?.["com.docker.network.bridge.host_binding_ipv4"] !== "127.0.0.1") ||
       !/^dinner-swipe-staging_/.test(value.name || "")
     )
       throw Error("Staging must use a separate internal network");
+  for (const name of ["postgres", "migrate", "api", "web"]) {
+    const networks = Object.keys(resolved.services?.[name]?.networks || {}).sort();
+    if (JSON.stringify(networks) !== JSON.stringify(name === "web" ? ["edge", "private"] : ["private"])) throw Error("Only the staging web proxy may join its dedicated loopback edge network");
+  }
 }
 function readinessUrl(tier, resolved, env = {}) {
   const service = tier === "staging" ? "web" : "dinner-swipe-api",

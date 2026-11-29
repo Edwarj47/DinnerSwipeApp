@@ -29,6 +29,13 @@ async function main(file) {
       "Release failed. Inspect the private release journal before retrying.",
     );
   } finally {
+    const registry = `/var/lib/dinner-swipe/registry-auth/${request.tier}/${request.sha}/config.json`;
+    try {
+      if (fs.existsSync(registry)) { privateFile(registry); fs.unlinkSync(registry); }
+    } catch {
+      status = 1;
+      console.error("Private registry credential cleanup requires operator inspection.");
+    }
     const result = path.join(path.dirname(file), "result.json");
     fs.writeFileSync(`${result}.tmp`, JSON.stringify({ status }), {
       mode: 0o600,

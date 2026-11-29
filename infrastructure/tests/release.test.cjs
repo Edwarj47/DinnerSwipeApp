@@ -177,24 +177,35 @@ test("resolved Compose and readiness are bound to the validated staging environm
     resolved = {
       services: {
         api: {
+          networks: { private: null },
           environment: { DATABASE_URL: value.DINNER_STAGING_RUNTIME_URL },
         },
         migrate: {
+          networks: { private: null },
           environment: { DATABASE_URL: value.DINNER_STAGING_MIGRATION_URL },
         },
         postgres: {
+          networks: { private: null },
           environment: {
             POSTGRES_DB: "dinner_swipe_staging",
             POSTGRES_USER: "dinner_swipe_staging_owner",
           },
         },
         web: {
+          networks: { private: null, edge: null },
           ports: [{ host_ip: "127.0.0.1", published: "19341", target: 8080 }],
         },
       },
       volumes: { database: { name: "dinner-swipe-staging_database" } },
       networks: {
         private: { name: "dinner-swipe-staging_private", internal: true },
+        edge: {
+          name: "dinner-swipe-staging_edge",
+          driver: "bridge",
+          driver_opts: {
+            "com.docker.network.bridge.host_binding_ipv4": "127.0.0.1",
+          },
+        },
       },
     };
   r.stagingResolved(resolved, value);
@@ -207,6 +218,8 @@ test("resolved Compose and readiness are bound to the validated staging environm
     () => (resolved.services.api.environment.DATABASE_URL = "production"),
     () => (resolved.volumes.database.external = true),
     () => (resolved.networks.private.internal = false),
+    () => (resolved.services.api.networks.edge = null),
+    () => (resolved.networks.edge.external = true),
     () => (resolved.services.web.ports[0].published = "8109"),
     () => (resolved.services.web.ports[0].host_ip = "0.0.0.0"),
   ]) {

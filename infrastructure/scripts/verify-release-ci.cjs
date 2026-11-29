@@ -43,7 +43,10 @@ async function main() {
     )
       throw Error(`Missing required CI gate: ${name}`);
   cp.execFileSync("git", ["merge-base", "--is-ancestor", sha, "origin/main"]);
-  fs.writeFileSync("verified-ci-run.txt", String(run.id) + "\n");
+  fs.writeFileSync(
+    process.env.VERIFIED_CI_OUTPUT || "verified-ci-run.txt",
+    String(run.id) + "\n",
+  );
   console.log(
     "Exact source, main ancestry and all required CI gates verified.",
   );

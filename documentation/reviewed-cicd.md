@@ -4,10 +4,12 @@
 
 The repository now supplies strengthened CI, a manual reviewed API/web release
 workflow, isolated staging templates and a restricted host executor. **Deployment
-is not activated**: no GitHub environments/secrets, registry access, host sudo/SSH
-rules, production Compose replacement, staging origin or DNS were configured.
-Source tests are not a claim that GitHub has run this unpushed commit or that the
-host executor has deployed a real environment.
+is not activated**. See [unified-release.md](unified-release.md) for the new single
+Release entry point, OIDC manifest/approval transport and activation gates. The
+owner-approved isolated staging stack now passes loopback health and browser
+checks; its private backup is verified. GitHub administrator login, GoDaddy DNS,
+private TLS access, restricted SSH installation and reviewed promotion rehearsal
+remain required. Source tests do not prove an end-to-end deployment.
 
 Ordinary pushes run validation, not production deployment. A reviewed staging
 candidate is built once, smoke-tested and recorded with immutable GHCR image

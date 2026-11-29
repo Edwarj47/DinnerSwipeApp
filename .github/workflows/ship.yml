@@ -1,0 +1,226 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Preview the plan, or execute the reviewed release
+        type: choice
+        options: [plan, release]
+        default: plan
+      platforms:
+        description: Store-testing platforms (web/API changes are detected automatically)
+        type: choice
+        options: [both, android, ios, skip]
+        default: both
+      native_builds:
+        description: Allow new native builds when no compatible binary exists (consumes Expo build quota)
+        type: boolean
+        default: false
+      migrations:
+        description: Allow reviewed forward migrations (protected approval and host policy also required)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: dinner-swipe-unified-release
+  cancel-in-progress: false
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      source: ${{ steps.plan.outputs.source }}
+      scope: ${{ steps.plan.outputs.scope }}
+      android: ${{ steps.plan.outputs.android }}
+      ios: ${{ steps.plan.outputs.ios }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_PLATFORMS: ${{ inputs.platforms }}
+        run: node infrastructure/scripts/release-plan.cjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-plan
+          path: release-plan.json
+          if-no-files-found: error
+          retention-days: 90
+  preflight:
+    needs: plan
+    if: inputs.mode == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Require explicit activation and verified deployment prerequisites
+        env:
+          ENABLED: ${{ vars.DINNER_UNIFIED_RELEASE_ENABLED }}
+          VPS_READY: ${{ vars.DINNER_VPS_RELEASE_READY }}
+          SCOPE: ${{ needs.plan.outputs.scope }}
+        run: |
+          test "$ENABLED" = reviewed-v1
+          if [ "$SCOPE" != none ]; then test "$VPS_READY" = reviewed-v1; fi
+      - name: Require successful exact-main CI
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.plan.outputs.source }}
+          VERIFIED_CI_OUTPUT: ${{ runner.temp }}/verified-ci-run.txt
+        run: node infrastructure/scripts/verify-release-ci.cjs "$SOURCE_SHA"
+      - if: needs.plan.outputs.android == 'true' || needs.plan.outputs.ios == 'true'
+        run: npm ci && npm install --global eas-cli@27.2.0
+      - name: Check Expo runtime, build-number and submission prerequisites without publishing
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          DINNER_MOBILE_RELEASE_ENABLED: ${{ vars.DINNER_MOBILE_RELEASE_ENABLED }}
+          DINNER_ANDROID_SUBMIT_READY: ${{ vars.DINNER_ANDROID_SUBMIT_READY }}
+          DINNER_IOS_SUBMIT_READY: ${{ vars.DINNER_IOS_SUBMIT_READY }}
+          ALLOW_NATIVE_BUILDS: ${{ inputs.native_builds }}
+          ANDROID: ${{ needs.plan.outputs.android }}
+          IOS: ${{ needs.plan.outputs.ios }}
+        run: |
+          if [ "$ANDROID" = true ]; then node infrastructure/scripts/release-mobile.cjs android; fi
+          if [ "$IOS" = true ]; then node infrastructure/scripts/release-mobile.cjs ios; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: mobile-preflight
+          path: ${{ runner.temp }}/mobile-*.json
+          if-no-files-found: ignore
+          retention-days: 90
+  staging:
+    needs: [plan, preflight]
+    if: needs.plan.outputs.scope != 'none'
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
+    with:
+      sha: ${{ needs.plan.outputs.source }}
+      target: staging
+      scope: api-web
+      migrations: ${{ inputs.migrations }}
+    secrets: inherit
+  production:
+    needs: [plan, staging]
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
+    with:
+      sha: ${{ needs.plan.outputs.source }}
+      target: production
+      scope: ${{ needs.plan.outputs.scope }}
+      manifest_digest: ${{ needs.staging.outputs.manifest }}
+      migrations: ${{ inputs.migrations }}
+    secrets: inherit
+  mobile:
+    needs: [plan, preflight, production]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.production.result == 'success' || (needs.plan.outputs.scope == 'none' && needs.production.result == 'skipped')) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [android, ios]
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - id: selected
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          ANDROID: ${{ needs.plan.outputs.android }}
+          IOS: ${{ needs.plan.outputs.ios }}
+        run: |
+          if { [ "$PLATFORM" = android ] && [ "$ANDROID" = true ]; } || { [ "$PLATFORM" = ios ] && [ "$IOS" = true ]; }; then
+            printf 'enabled=true\n' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.selected.outputs.enabled == 'true'
+        run: npm ci && npm install --global eas-cli@27.2.0
+      - name: Recheck exact CI before publishing mobile changes
+        if: steps.selected.outputs.enabled == 'true'
+        env:
+          SOURCE_SHA: ${{ needs.plan.outputs.source }}
+          VERIFIED_CI_OUTPUT: ${{ runner.temp }}/verified-ci-run.txt
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node infrastructure/scripts/verify-release-ci.cjs "$SOURCE_SHA"
+      - name: Restore prior mobile progress for this release run
+        if: steps.selected.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          artifact="release-result-$PLATFORM"
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq ".artifacts[] | select(.name == \"$artifact\" and .expired == false) | .id")"
+          if [ -n "$existing" ]; then gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$artifact" --dir "$RUNNER_TEMP/prior-mobile"; fi
+      - name: Resume or publish the selected store-testing release
+        if: steps.selected.outputs.enabled == 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          DINNER_MOBILE_RELEASE_ENABLED: ${{ vars.DINNER_MOBILE_RELEASE_ENABLED }}
+          DINNER_ANDROID_SUBMIT_READY: ${{ vars.DINNER_ANDROID_SUBMIT_READY }}
+          DINNER_IOS_SUBMIT_READY: ${{ vars.DINNER_IOS_SUBMIT_READY }}
+          ALLOW_NATIVE_BUILDS: ${{ inputs.native_builds }}
+          PLATFORM: ${{ matrix.platform }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PRIOR_MOBILE_RECEIPT: ${{ runner.temp }}/prior-mobile/mobile-${{ matrix.platform }}.json
+        run: node infrastructure/scripts/release-mobile.cjs "$PLATFORM" --execute
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.selected.outputs.enabled == 'true'
+        with:
+          name: release-result-${{ matrix.platform }}
+          path: ${{ runner.temp }}/mobile-${{ matrix.platform }}.json
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
+  receipt:
+    needs: [plan, preflight, production, mobile]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.mobile.result == 'success' && (needs.production.result == 'success' || (needs.plan.outputs.scope == 'none' && needs.production.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Collect successful component evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID: ${{ needs.plan.outputs.android }}
+          IOS: ${{ needs.plan.outputs.ios }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name release-plan --dir release-results
+          if [ "$ANDROID" = true ]; then gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name release-result-android --dir release-results; fi
+          if [ "$IOS" = true ]; then gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name release-result-ios --dir release-results; fi
+          node infrastructure/scripts/release-receipt.cjs release-results
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-receipt
+          path: release-receipt.json
+          if-no-files-found: error
+          retention-days: 90
