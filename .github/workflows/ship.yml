@@ -55,6 +55,7 @@ jobs:
           path: release-plan.json
           if-no-files-found: error
           retention-days: 90
+          overwrite: true
   preflight:
     needs: plan
     if: inputs.mode == 'release'
@@ -104,6 +105,7 @@ jobs:
           path: ${{ runner.temp }}/mobile-*.json
           if-no-files-found: ignore
           retention-days: 90
+          overwrite: true
   staging:
     needs: [plan, preflight]
     if: needs.plan.outputs.scope != 'none'
@@ -224,3 +226,4 @@ jobs:
           path: release-receipt.json
           if-no-files-found: error
           retention-days: 90
+          overwrite: true
