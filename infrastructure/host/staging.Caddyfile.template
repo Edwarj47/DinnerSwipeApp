@@ -1,9 +1,19 @@
 staging.dinner.dcss.dev {
     header X-Robots-Tag "noindex, nofollow, noarchive"
+    @staging_session header_regexp staging_session Cookie "(^|;[[:space:]]*)__Host-dinner_staging=@@COOKIE_SECRET@@(;|$)"
     route {
-        basicauth {
-            dinner-staging @@BCRYPT_HASH@@
+        handle @staging_session {
+            reverse_proxy 127.0.0.1:19341
         }
-        reverse_proxy 127.0.0.1:19341
+        # Keep authentication before the gateway cookie is issued.
+        handle {
+            route {
+                basicauth {
+                    dinner-staging @@BCRYPT_HASH@@
+                }
+                header +Set-Cookie "__Host-dinner_staging=@@COOKIE_SECRET@@; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=43200"
+                reverse_proxy 127.0.0.1:19341
+            }
+        }
     }
 }

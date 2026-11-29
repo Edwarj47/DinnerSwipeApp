@@ -104,6 +104,14 @@ cleanup and worker jobs remain disabled. Account deletion tests affect staging
 only. Verify local health and backup before configuring private TLS access and
 `noindex`. Public TLS, owner UAT and restore rehearsal are distinct activation gates.
 
+Staging gateway credentials are stored only in the root-private
+`/etc/dinner-swipe/staging-access.env`, not in GitHub or source control. The gateway
+issues a twelve-hour Secure/HttpOnly/SameSite=Strict host-only cookie after valid
+password authentication. It then leaves the app's own Bearer authentication intact;
+the cookie is only an access gate, not an application login. Anonymous requests and
+forged cookies must be rejected without issuing a session. Do not move the cookie
+header outside its authentication-first Caddy `route` block.
+
 ## Retry And Recovery
 
 Use **Re-run failed jobs** rather than a new release for the same SHA. Existing

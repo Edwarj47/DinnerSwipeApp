@@ -12,6 +12,19 @@ const FILES = [
   "release-job.cjs",
   "release-executor.cjs",
 ];
+function stagingGateway(template, hash, secret) {
+  if (
+    !/^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(hash) ||
+    !/^[A-Za-z0-9_-]{40,}$/.test(secret)
+  )
+    throw Error("Invalid staging gateway secret/hash");
+  const value = template
+    .replace("@@BCRYPT_HASH@@", hash)
+    .replaceAll("@@COOKIE_SECRET@@", secret);
+  if (value.includes("@@"))
+    throw Error("Unresolved staging gateway placeholders");
+  return value;
+}
 function userFor(tier) {
   if (!["staging", "production"].includes(tier))
     throw Error("Invalid release tier");
@@ -183,9 +196,19 @@ function install() {
       `STAGING_USERNAME=dinner-staging\nSTAGING_PASSWORD=${crypto.randomBytes(36).toString("base64url")}\n`,
     );
   const access = parseEnv(privateFile(accessFile).toString());
+  if (!access.STAGING_COOKIE_SECRET) {
+    access.STAGING_COOKIE_SECRET = crypto.randomBytes(36).toString("base64url");
+    rootWrite(
+      accessFile,
+      Object.entries(access)
+        .map(([key, value]) => `${key}=${value}`)
+        .join("\n") + "\n",
+    );
+  }
   if (
     access.STAGING_USERNAME !== "dinner-staging" ||
-    !/^[A-Za-z0-9_-]{40,}$/.test(access.STAGING_PASSWORD || "")
+    !/^[A-Za-z0-9_-]{40,}$/.test(access.STAGING_PASSWORD || "") ||
+    !/^[A-Za-z0-9_-]{40,}$/.test(access.STAGING_COOKIE_SECRET || "")
   )
     throw Error("Invalid staging access configuration");
   const hash = run("/usr/bin/caddy", ["hash-password"], {
@@ -199,7 +222,11 @@ function install() {
     "utf8",
   );
   const include = "/etc/caddy/dinner-swipe-staging.Caddyfile";
-  rootWrite(include, template.replace("@@BCRYPT_HASH@@", hash), 0o640);
+  rootWrite(
+    include,
+    stagingGateway(template, hash, access.STAGING_COOKIE_SECRET),
+    0o640,
+  );
   fs.chownSync(
     include,
     0,
@@ -233,4 +260,4 @@ if (require.main === module) {
     process.exitCode = 1;
   }
 }
-module.exports = { userFor, sudoPolicy, authorizedKey, FILES };
+module.exports = { userFor, sudoPolicy, authorizedKey, stagingGateway, FILES };
