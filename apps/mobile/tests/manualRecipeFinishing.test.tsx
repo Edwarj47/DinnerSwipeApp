@@ -45,7 +45,7 @@ test("pristine and successfully reset forms do not show a required-field error",
   const screen = setup();
   try {
     expect(screen.queryByText(warning)).toBeNull();
-    expect(screen.getByLabelText("Save recipe")).toBeDisabled();
+    expect(screen.getByLabelText("Save recipe")).toBeEnabled();
     fireEvent.changeText(screen.getByLabelText("Recipe name"), recipe.name);
     fireEvent(screen.getByLabelText("Recipe name"), "blur");
     fireEvent.press(screen.getByLabelText("Save recipe"));
@@ -58,22 +58,54 @@ test("pristine and successfully reset forms do not show a required-field error",
   } finally { screen.close(); }
 });
 
-test("required fields still validate after interaction and optional omissions never block creation", async () => {
+test("required-field warnings appear only after an invalid save, never from editing or blur", async () => {
   const screen = setup();
   try {
     fireEvent(screen.getByLabelText("Recipe name"), "blur");
+    expect(screen.queryByText(warning)).toBeNull();
+    fireEvent.press(screen.getByLabelText("Save recipe"));
     expect(screen.getByText(warning)).toBeTruthy();
+    expect(request).not.toHaveBeenCalled();
     fireEvent.changeText(screen.getByLabelText("Recipe name"), recipe.name);
     fireEvent.changeText(screen.getByLabelText("Servings"), "31");
     fireEvent(screen.getByLabelText("Servings"), "blur");
-    expect(screen.getByLabelText("Save recipe")).toBeDisabled();
+    expect(screen.getByLabelText("Save recipe")).toBeEnabled();
+    fireEvent.press(screen.getByLabelText("Save recipe"));
     expect(screen.getByText(warning)).toBeTruthy();
     fireEvent.changeText(screen.getByLabelText("Servings"), "1.5");
-    expect(screen.getByLabelText("Save recipe")).toBeDisabled();
+    fireEvent.press(screen.getByLabelText("Save recipe"));
+    expect(request).not.toHaveBeenCalled();
     fireEvent.changeText(screen.getByLabelText("Servings"), "1");
     expect(screen.queryByText(warning)).toBeNull();
     expect(screen.getByLabelText("Save recipe")).toBeEnabled();
     expect(request).not.toHaveBeenCalled();
+  } finally { screen.close(); }
+});
+
+test.each(["", "0", "31", "1.5", "not a number"])("invalid servings %s stay quiet until Save and cannot reach the API", servings => {
+  const screen = setup();
+  try {
+    fireEvent.changeText(screen.getByLabelText("Recipe name"), recipe.name);
+    fireEvent.changeText(screen.getByLabelText("Servings"), servings);
+    fireEvent(screen.getByLabelText("Servings"), "blur");
+    expect(screen.queryByText(warning)).toBeNull();
+    fireEvent.press(screen.getByLabelText("Save recipe"));
+    expect(screen.getByText(warning)).toBeTruthy();
+    expect(request).not.toHaveBeenCalled();
+    fireEvent.changeText(screen.getByLabelText("Servings"), "4");
+    expect(screen.queryByText(warning)).toBeNull();
+  } finally { screen.close(); }
+});
+
+test("invalid timing remains blocked even though Save can explain validation errors", () => {
+  const screen = setup();
+  try {
+    fireEvent.changeText(screen.getByLabelText("Recipe name"), recipe.name);
+    fireEvent.changeText(screen.getByLabelText("Prep minutes"), "1.5");
+    fireEvent.press(screen.getByLabelText("Save recipe"));
+    expect(screen.getByText("Use whole minutes, up to 1440 in total.")).toBeTruthy();
+    expect(request).not.toHaveBeenCalled();
+    expect(screen.queryByText(warning)).toBeNull();
   } finally { screen.close(); }
 });
 

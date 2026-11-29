@@ -397,7 +397,7 @@ test("host ingress accepts only signed, short-lived exact-source environment ide
     ref: "refs/heads/main",
     sha,
     environment: "production",
-    sub: "repo:Edwarj47/DinnerSwipeApp:environment:production",
+    sub: "repo:Edwarj47@156720172/DinnerSwipeApp@1320936119:environment:production",
     event_name: "workflow_dispatch",
     workflow_ref:
       "Edwarj47/DinnerSwipeApp/.github/workflows/ship.yml@refs/heads/main",
@@ -421,6 +421,10 @@ test("host ingress accepts only signed, short-lived exact-source environment ide
     { aud: "other" },
     { repository_id: "123" },
     { repository_owner_id: "123" },
+    { sub: "repo:Edwarj47/DinnerSwipeApp:environment:production" },
+    { sub: "repo:Edwarj47@123/DinnerSwipeApp@1320936119:environment:production" },
+    { sub: "repo:Edwarj47@156720172/DinnerSwipeApp@123:environment:production" },
+    { sub: "repo:Edwarj47@156720172/DinnerSwipeApp@1320936119:environment:staging" },
     { sha: old },
     { environment: "staging" },
     { ref: "refs/pull/1/merge" },
@@ -455,10 +459,15 @@ test("manifest transport cannot change source, repositories or implicit migratio
   const input = {
     manifest: bytes.toString("base64"),
     migrations: false,
-    registryToken: "g".repeat(40),
+    registryToken: "ghs_" + "g".repeat(36),
     registryUser: "Edwarj47",
   };
   assert.equal(envelope(input, request).manifest.sha, sha);
   assert.throws(() => envelope({ ...input, migrations: "true" }, request));
   assert.throws(() => envelope(input, { ...request, digest: hash }));
+  // GitHub installation tokens are opaque and may contain a JWT and an app ID.
+  const dotted = "ghs_12345_" + ["a".repeat(160), "b".repeat(160), "c".repeat(160)].join(".");
+  assert.equal(envelope({ ...input, registryToken: dotted }, request).manifest.sha, sha);
+  for (const invalid of ["gho_" + "x".repeat(40), "ghs_short", "ghs_" + "x".repeat(4096), dotted + "\n", dotted + ";id", " " + dotted])
+    assert.throws(() => envelope({ ...input, registryToken: invalid }, request));
 });

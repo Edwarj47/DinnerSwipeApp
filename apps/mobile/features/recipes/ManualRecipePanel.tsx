@@ -52,8 +52,7 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
   const [status, setStatus] = useTransientMessage();
   const [savedRecipe, setSavedRecipe] = useState<Recipe | null>(null);
   const [reviewRecipe, setReviewRecipe] = useState<Recipe | null>(null);
-  const [nameTouched, setNameTouched] = useState(false);
-  const [servingsTouched, setServingsTouched] = useState(false);
+  const [saveAttempted, setSaveAttempted] = useState(false);
   const saving = useRef(false);
   const completing = useRef(false);
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -153,6 +152,7 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
   async function finishSave(updated: Recipe) {
     setReviewRecipe(null);
     setSavedRecipe(null);
+    setSaveAttempted(false);
     if (initialRecipe) {
       await refreshRecipeQueries();
       setStatus(editingOwned ? "Recipe updated." : "Recipe copy saved.");
@@ -160,8 +160,6 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
       return;
     }
     setName("");
-    setNameTouched(false);
-    setServingsTouched(false);
     setDescription("");
     setPhotoUrl("");
     setMealType("dinner");
@@ -181,10 +179,11 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
     await refreshRecipeQueries();
     onSaved?.(updated);
   }
-  const canSave = hasRequiredFields && validTiming && (totalMinutes ?? 0) <= 1440
-    && !create.isPending && !completeReview.isPending && !reviewRecipe && !photoBusy;
+  const saveDisabled = create.isPending || completeReview.isPending || Boolean(reviewRecipe) || photoBusy;
   function save() {
-    if (!canSave || saving.current) return;
+    if (saveDisabled || saving.current) return;
+    setSaveAttempted(true);
+    if (!hasRequiredFields || !validTiming || (totalMinutes ?? 0) > 1440) return;
     saving.current = true;
     create.mutate();
   }
@@ -201,7 +200,7 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
         {!targetRecipe ? <Text style={styles.badge}>{initialDraft ? "AI draft" : "Manual"}</Text> : null}
       </View>
       <Text style={styles.fieldLabel}>Name</Text>
-      <TextInput accessibilityLabel="Recipe name" value={name} onChangeText={setName} onBlur={() => setNameTouched(true)} placeholder="Recipe name" style={styles.input} />
+      <TextInput accessibilityLabel="Recipe name" value={name} onChangeText={setName} placeholder="Recipe name" style={styles.input} />
       <Text style={styles.fieldLabel}>Description</Text>
       <TextInput accessibilityLabel="Recipe description" value={description} onChangeText={setDescription} placeholder="Short description" multiline style={[styles.input, styles.area]} />
       <Text style={styles.fieldLabel}>Recipe photo</Text>
@@ -220,7 +219,7 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
           ["Cook minutes", cookMinutes, (value: string) => { setTimingEdited(true); setCookMinutes(value); }, true]
         ] as const).map(([label, value, setter, numeric]) => <View key={label} style={styles.gridInput}>
           <Text style={styles.fieldLabel}>{label}</Text>
-          <TextInput accessibilityLabel={label} value={value} onChangeText={setter} onBlur={label === "Servings" ? () => setServingsTouched(true) : undefined} keyboardType={numeric ? "number-pad" : "default"} style={styles.input} />
+          <TextInput accessibilityLabel={label} value={value} onChangeText={setter} keyboardType={numeric ? "number-pad" : "default"} style={styles.input} />
         </View>)}
       </View>
       <Text style={styles.fieldLabel}>Total minutes</Text>
@@ -245,10 +244,10 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
       </> : null}
       <View style={styles.summary}>
         <Text style={styles.meta}>{ingredientRows.length} ingredient{ingredientRows.length === 1 ? "" : "s"} • {instructionRows.length} step{instructionRows.length === 1 ? "" : "s"}</Text>
-        {(nameTouched && name.trim().length < 2) || (servingsTouched && !validServings) ? <Text accessibilityRole="alert" style={styles.warning}>Enter a name and use 1-30 servings.</Text> : null}
+        {saveAttempted && !hasRequiredFields ? <Text accessibilityRole="alert" style={styles.warning}>Enter a name and use 1-30 servings.</Text> : null}
       </View>
       {onCancel ? <Button label="Cancel editing" icon="close" disabled={create.isPending} onPress={onCancel} /> : null}
-      <Button label={create.isPending ? "Saving..." : initialRecipe && !editingOwned ? "Save a copy" : "Save recipe"} icon="save" variant="primary" disabled={!canSave} onPress={save} />
+      <Button label={create.isPending ? "Saving..." : initialRecipe && !editingOwned ? "Save a copy" : "Save recipe"} icon="save" variant="primary" disabled={saveDisabled} onPress={save} />
       {create.error ? <Text accessibilityRole="alert" style={styles.warning}>{create.error instanceof Error ? create.error.message : "Unable to save recipe."}</Text> : null}
       {status ? <Text style={styles.status}>{status}</Text> : null}
       {reviewRecipe ? <RecipeFinishingTouches recipe={reviewRecipe} busy={create.isPending || completeReview.isPending}

@@ -73,8 +73,9 @@ are distinct gates, even though GitHub shows them within the same workflow run.
 Open `https://staging.dinner.dcss.dev` after the staging deployment reports success.
 The run summary links there and identifies the exact source. A green candidate
 build is not proof that this candidate is deployed; a failed deployment leaves
-staging on its previous version. Production and APK/TestFlight builds are not the
-QC target for a staging-only rehearsal.
+staging unverified until the host journal and running images are checked.
+Production and APK/TestFlight builds are not the QC target for a staging-only
+rehearsal.
 
 The private gateway requires a separate username/password, available only through
 `sudo head -n 2 /etc/dinner-swipe/staging-access.env` on the VPS. View it privately;
@@ -108,6 +109,19 @@ identity. A bounded digest-checked manifest receives a 15-minute exact-scope
 approval. Production still requires staging proof for those exact image digests.
 The per-tier root configuration must explicitly enable OIDC and may separately
 allow approved migrations.
+
+The repository uses immutable subjects: exactly
+`repo:Edwarj47@156720172/DinnerSwipeApp@1320936119:environment:<tier>`, with the
+owner/repository IDs also verified as separate signed claims. Do not accept a
+name-only or wildcard subject. GitHub installation credentials are opaque
+`ghs_` strings and current tokens contain dots/hyphens; they are bounded and
+passed only through stdin and private registry configuration, never interpreted
+as commands or logged.
+
+Ingress rejections emit a reference ID. Root-only JSON records under
+`/var/lib/dinner-swipe/ingress-rejections` record the failing checkpoint and
+allowlisted check names, not raw tokens, input, claim values or exception text.
+Inspect these before retrying; early rejections happen before durable jobs exist.
 
 The short-lived job package token travels through encrypted SSH stdin to a
 private root-owned Docker authentication file, removed by the durable job on

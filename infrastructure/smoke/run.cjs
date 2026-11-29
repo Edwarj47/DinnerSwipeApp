@@ -198,8 +198,31 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
       await page
         .getByRole("button", { name: "Close settings", exact: true })
         .click();
+      await page.goto(origin + "/recipes");
+      await page.getByRole("button", { name: "Add", exact: true }).click();
+      await page.getByRole("button", { name: "Manual", exact: true }).click();
+      const requiredWarning = page.getByText("Enter a name and use 1-30 servings.", { exact: true });
+      const recipeName = page.getByLabel("Recipe name", { exact: true });
+      const servings = page.getByLabel("Servings", { exact: true });
+      await recipeName.focus();
+      await recipeName.press("Tab");
+      assert.equal(await requiredWarning.count(), 0, "Pristine and blurred fields must not show submission errors");
+      await page.getByRole("button", { name: "Save recipe", exact: true }).scrollIntoViewIfNeeded();
+      if (process.env.SMOKE_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-manual-pristine.png`, fullPage: true });
+      await page.getByRole("button", { name: "Save recipe", exact: true }).click();
+      await requiredWarning.waitFor({ state: "visible" });
+      if (process.env.SMOKE_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-manual-invalid.png` });
+      await recipeName.fill("QC recipe");
+      await servings.fill("31");
+      await page.getByRole("button", { name: "Save recipe", exact: true }).click();
+      await requiredWarning.waitFor({ state: "visible" });
+      await servings.fill("4");
+      await requiredWarning.waitFor({ state: "hidden" });
+      assert.deepEqual(errors, []);
       showWelcome = true;
-      await page.reload();
+      await page.goto(origin + "/");
       await page
         .getByText("What would you like to do first?", { exact: true })
         .waitFor();
