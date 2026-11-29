@@ -26,13 +26,20 @@ function sshArguments(env, remote) {
   ];
 }
 
+function failureMessage(result, env) {
+  if (result.error?.code === "ETIMEDOUT" || result.signal)
+    return "Release transport stopped before verification. The deployment outcome is unknown; inspect the existing host job before retrying.";
+  if (result.status === 255 || result.error)
+    return `SSH transport to ${env.DEPLOY_HOST}:${env.DEPLOY_PORT || "22"} failed; verify connectivity and the host journal before retrying.`;
+  return "The VPS was reached, but the release was rejected or not verified. Inspect the rejection reference and private host journal before retrying.";
+}
+
 async function main() {
   const {
     TARGET,
     SOURCE_SHA,
     MANIFEST_DIGEST,
     SCOPE,
-    DEPLOY_HOST,
   } = process.env;
   const remote = `release-v1 ${TARGET} ${SOURCE_SHA} ${MANIFEST_DIGEST} ${SCOPE}`;
   const args = sshArguments(process.env, remote);
@@ -70,13 +77,11 @@ async function main() {
     },
   );
   if (result.status !== 0)
-    throw Error(
-      `Scoped deployment was not verified. Check SSH connectivity to ${DEPLOY_HOST}:${process.env.DEPLOY_PORT || "22"} and inspect the host journal before retrying.`,
-    );
+    throw Error(failureMessage(result, process.env));
 }
 if (require.main === module)
   main().catch((error) => {
     console.error(error.message);
     process.exitCode = 1;
   });
-module.exports = { sshArguments };
+module.exports = { sshArguments, failureMessage };

@@ -1,7 +1,14 @@
 const { test } = require("node:test"), assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path");
-const { sshArguments } = require("../scripts/release-transport.cjs");
+const { sshArguments, failureMessage } = require("../scripts/release-transport.cjs");
 const { summary } = require("../scripts/release-summary.cjs");
 const base = { DEPLOY_HOST: "187.77.15.246", DEPLOY_USER: "ds-release-stage", RUNNER_TEMP: "/tmp/runner" };
+test("transport failures distinguish unreachable SSH, host rejection, and uncertain interrupted jobs", () => {
+  assert.match(failureMessage({ status: 255 }, { ...base, DEPLOY_PORT: "2222" }), /SSH transport to 187\.77\.15\.246:2222 failed/);
+  assert.match(failureMessage({ status: 1 }, base), /VPS was reached/);
+  assert(!failureMessage({ status: 1 }, base).includes("connectivity"));
+  assert.match(failureMessage({ error: { code: "ETIMEDOUT" } }, base), /outcome is unknown/);
+  assert.match(failureMessage({ signal: "SIGTERM" }, base), /inspect the existing host job/);
+});
 test("deployment SSH explicitly supports the restricted port and bounded connectivity", () => {
   const args = sshArguments({ ...base, DEPLOY_PORT: "2222" }, "release-v1 test");
   assert.deepEqual(args.slice(0, 2), ["-p", "2222"]);

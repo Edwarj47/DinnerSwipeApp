@@ -97,11 +97,12 @@ test.each(["", "0", "31", "1.5", "not a number"])("invalid servings %s stay quie
   } finally { screen.close(); }
 });
 
-test("invalid timing remains blocked even though Save can explain validation errors", () => {
+test("invalid timing retains the existing disabled Save guard", () => {
   const screen = setup();
   try {
     fireEvent.changeText(screen.getByLabelText("Recipe name"), recipe.name);
     fireEvent.changeText(screen.getByLabelText("Prep minutes"), "1.5");
+    expect(screen.getByLabelText("Save recipe")).toBeDisabled();
     fireEvent.press(screen.getByLabelText("Save recipe"));
     expect(screen.getByText("Use whole minutes, up to 1440 in total.")).toBeTruthy();
     expect(request).not.toHaveBeenCalled();

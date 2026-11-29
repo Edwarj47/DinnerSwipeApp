@@ -179,7 +179,8 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
     await refreshRecipeQueries();
     onSaved?.(updated);
   }
-  const saveDisabled = create.isPending || completeReview.isPending || Boolean(reviewRecipe) || photoBusy;
+  const saveDisabled = !validTiming || (totalMinutes ?? 0) > 1440
+    || create.isPending || completeReview.isPending || Boolean(reviewRecipe) || photoBusy;
   function save() {
     if (saveDisabled || saving.current) return;
     setSaveAttempted(true);
