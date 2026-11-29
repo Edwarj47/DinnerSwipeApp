@@ -1,8 +1,8 @@
 // Installed root-owned outside the checkout; invoked only by tier-bound forced SSH.
 const fs = require("node:fs"),
-  crypto = require("node:crypto"),
-  cp = require("node:child_process");
+  crypto = require("node:crypto");
 const contract = require("./release-contract.cjs");
+const { start } = require("./release-ssh.cjs");
 const ISSUER = "https://token.actions.githubusercontent.com",
   AUDIENCE = "dinner-swipe-release";
 
@@ -198,27 +198,7 @@ async function main(tier) {
     throw Error(
       "A registry session already exists for this release; inspect its running job before retrying",
     );
-  fs.writeFileSync(
-    registryConfig,
-    JSON.stringify({
-      auths: {
-        "ghcr.io": {
-          auth: Buffer.from(
-            `${value.registryUser}:${value.registryToken}`,
-          ).toString("base64"),
-        },
-      },
-    }),
-    { mode: 0o600, flag: "wx" },
-  );
-  cp.execFileSync("/usr/bin/node", [`${__dirname}/release-ssh.cjs`, tier], {
-    env: {
-      ...contract.dockerEnvironment(),
-      SSH_ORIGINAL_COMMAND: process.env.SSH_ORIGINAL_COMMAND,
-    },
-    stdio: "inherit",
-    timeout: 13 * 60 * 1000,
-  });
+  await start(tier, { user: value.registryUser, token: value.registryToken });
 }
 
 if (require.main === module)

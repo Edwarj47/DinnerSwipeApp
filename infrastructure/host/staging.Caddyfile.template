@@ -1,0 +1,9 @@
+staging.dinner.dcss.dev {
+    header X-Robots-Tag "noindex, nofollow, noarchive"
+    route {
+        basicauth {
+            dinner-staging @@BCRYPT_HASH@@
+        }
+        reverse_proxy 127.0.0.1:19341
+    }
+}

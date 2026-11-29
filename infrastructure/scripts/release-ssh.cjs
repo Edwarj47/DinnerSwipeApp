@@ -17,7 +17,27 @@ function tmuxCommand(
     throw Error("Invalid installed job boundary");
   return `/usr/bin/node ${runner}/release-job.cjs ${directory}/${id}/request.json > ${directory}/${id}/output.log 2>&1`;
 }
-async function main(tier) {
+function startDurableJob(id, registry = null) {
+  let ownsCredential = false;
+  try {
+    if (registry) {
+      fs.writeFileSync(registry.file, registry.bytes, {
+        flag: "wx",
+        mode: 0o600,
+      });
+      ownsCredential = true;
+    }
+    cp.execFileSync(
+      "tmux",
+      ["new-session", "-d", "-s", `dinner-release-${id}`, tmuxCommand(id)],
+      { env: contract.dockerEnvironment(), stdio: "ignore" },
+    );
+  } catch (error) {
+    if (ownsCredential) fs.unlinkSync(registry.file);
+    throw error;
+  }
+}
+async function main(tier, credentials = null) {
   if (process.getuid() !== 0)
     throw Error("Restricted root entry point required");
   const request = contract.command(process.env.SSH_ORIGINAL_COMMAND, tier);
@@ -31,11 +51,21 @@ async function main(tier) {
     JSON.stringify(request),
     { mode: 0o600, flag: "wx" },
   );
-  cp.execFileSync(
-    "tmux",
-    ["new-session", "-d", "-s", `dinner-release-${id}`, tmuxCommand(id)],
-    { env: contract.dockerEnvironment(), stdio: "ignore" },
-  );
+  const registry = credentials
+    ? {
+        file: `/var/lib/dinner-swipe/registry-auth/${tier}/${request.sha}/config.json`,
+        bytes: JSON.stringify({
+          auths: {
+            "ghcr.io": {
+              auth: Buffer.from(
+                `${credentials.user}:${credentials.token}`,
+              ).toString("base64"),
+            },
+          },
+        }),
+      }
+    : null;
+  startDurableJob(id, registry);
   console.log(
     `Release job ${id} started; the private tmux job survives a disconnected client.`,
   );
@@ -59,4 +89,4 @@ if (require.main === module)
     console.error(error.message);
     process.exitCode = 1;
   });
-module.exports = { tmuxCommand };
+module.exports = { tmuxCommand, startDurableJob, start: main };

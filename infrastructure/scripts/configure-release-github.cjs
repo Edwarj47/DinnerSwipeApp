@@ -116,6 +116,7 @@ function main() {
         ? {
             DINNER_UNIFIED_RELEASE_ENABLED: "disabled",
             DINNER_VPS_RELEASE_READY: "disabled",
+            DINNER_VPS_STAGING_READY: "disabled",
             DINNER_MOBILE_RELEASE_ENABLED: "disabled",
             DINNER_ANDROID_SUBMIT_READY: "false",
             DINNER_IOS_SUBMIT_READY: "false",

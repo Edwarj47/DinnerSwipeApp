@@ -7,6 +7,8 @@ Push reviewed changes to `main`, wait for all six CI jobs, then use
 native build quota.
 
 - **Plan** reports changed components without deploying or publishing.
+- **Staging** rehearses the API/web release without production deployment,
+  mobile publication, or advancing production component baselines.
 - **Release** checks prerequisites, builds and tests immutable API/web images on
   staging, promotes the same digests, then updates the selected mobile platforms.
 - Select both platforms, Android, iOS, or skip mobile. Baselines are independent:
@@ -31,7 +33,7 @@ Expo upload completion is not store processing, tester installation or device UA
 Authenticate privately on the VPS, never through chat:
 
 ```bash
-gh auth login --hostname github.com --git-protocol ssh --web --skip-ssh-key
+gh auth login --hostname github.com --git-protocol ssh --web
 node infrastructure/scripts/configure-release-github.cjs
 node infrastructure/scripts/configure-release-github.cjs --apply
 ```
@@ -42,11 +44,14 @@ owner review, no administrator bypass. The solo owner can approve their own run.
 Conflicting existing protection stops for manual reconciliation. The Expo token
 is transferred by stdin into the protected `release` secret, never printed.
 New activation flags remain disabled until the corresponding checks pass.
+Choose **Skip** if login asks to upload an SSH key; existing Git access is unchanged.
+The installed CLI does not support `--skip-ssh-key`.
 
 | Protected Release Variable                   | Required Evidence                                                   |
 | -------------------------------------------- | ------------------------------------------------------------------- |
 | `DINNER_UNIFIED_RELEASE_ENABLED=reviewed-v1` | Selected release prerequisites verified                             |
 | `DINNER_VPS_RELEASE_READY=reviewed-v1`       | Restricted host setup, staging TLS and promotion/rollback rehearsal |
+| `DINNER_VPS_STAGING_READY=reviewed-v1`       | Private staging TLS, restricted SSH and backup/restore checks       |
 | `DINNER_MOBILE_RELEASE_ENABLED=testing-v1`   | Production Expo environment, channels and managed signing           |
 | `DINNER_ANDROID_SUBMIT_READY=true`           | Managed Play service account and internal submission                |
 | `DINNER_IOS_SUBMIT_READY=true`               | Managed App Store Connect submission credentials                    |
@@ -55,6 +60,9 @@ Each VPS environment needs `DINNER_RELEASE_ENABLED=reviewed-v2`,
 `DINNER_DEPLOY_HOST`, `DINNER_DEPLOY_USER`, and separate protected
 `DINNER_DEPLOY_KEY` / `DINNER_DEPLOY_KNOWN_HOSTS` secrets. Application/provider
 secrets stay on the VPS.
+Initial rehearsal uses `DINNER_UNIFIED_RELEASE_ENABLED=staging-v1` and the staging
+readiness flag; production remains disabled. A GitHub environment review must be
+approved by the human owner, never automatically by the operator's stored token.
 
 ## Host And Staging
 

@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Preview the plan, or execute the reviewed release
+        description: Preview, rehearse on staging, or execute the reviewed release
         type: choice
-        options: [plan, release]
+        options: [plan, staging, release]
         default: plan
       platforms:
         description: Store-testing platforms (web/API changes are detected automatically)
@@ -58,7 +58,7 @@ jobs:
           overwrite: true
   preflight:
     needs: plan
-    if: inputs.mode == 'release'
+    if: inputs.mode != 'plan'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: release
@@ -74,19 +74,20 @@ jobs:
         env:
           ENABLED: ${{ vars.DINNER_UNIFIED_RELEASE_ENABLED }}
           VPS_READY: ${{ vars.DINNER_VPS_RELEASE_READY }}
+          STAGING_READY: ${{ vars.DINNER_VPS_STAGING_READY }}
           SCOPE: ${{ needs.plan.outputs.scope }}
-        run: |
-          test "$ENABLED" = reviewed-v1
-          if [ "$SCOPE" != none ]; then test "$VPS_READY" = reviewed-v1; fi
+          MODE: ${{ inputs.mode }}
+        run: node infrastructure/scripts/release-activation.cjs
       - name: Require successful exact-main CI
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.plan.outputs.source }}
           VERIFIED_CI_OUTPUT: ${{ runner.temp }}/verified-ci-run.txt
         run: node infrastructure/scripts/verify-release-ci.cjs "$SOURCE_SHA"
-      - if: needs.plan.outputs.android == 'true' || needs.plan.outputs.ios == 'true'
+      - if: inputs.mode == 'release' && (needs.plan.outputs.android == 'true' || needs.plan.outputs.ios == 'true')
         run: npm ci && npm install --global eas-cli@27.2.0
       - name: Check Expo runtime, build-number and submission prerequisites without publishing
+        if: inputs.mode == 'release'
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           DINNER_MOBILE_RELEASE_ENABLED: ${{ vars.DINNER_MOBILE_RELEASE_ENABLED }}
@@ -108,7 +109,7 @@ jobs:
           overwrite: true
   staging:
     needs: [plan, preflight]
-    if: needs.plan.outputs.scope != 'none'
+    if: inputs.mode == 'staging' || needs.plan.outputs.scope != 'none'
     uses: ./.github/workflows/release.yml
     permissions:
       contents: read
@@ -123,6 +124,7 @@ jobs:
     secrets: inherit
   production:
     needs: [plan, staging]
+    if: inputs.mode == 'release'
     uses: ./.github/workflows/release.yml
     permissions:
       contents: read
@@ -138,7 +140,7 @@ jobs:
     secrets: inherit
   mobile:
     needs: [plan, preflight, production]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.production.result == 'success' || (needs.plan.outputs.scope == 'none' && needs.production.result == 'skipped')) }}
+    if: ${{ !cancelled() && inputs.mode == 'release' && needs.preflight.result == 'success' && (needs.production.result == 'success' || (needs.plan.outputs.scope == 'none' && needs.production.result == 'skipped')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -203,7 +205,7 @@ jobs:
           overwrite: true
   receipt:
     needs: [plan, preflight, production, mobile]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.mobile.result == 'success' && (needs.production.result == 'success' || (needs.plan.outputs.scope == 'none' && needs.production.result == 'skipped')) }}
+    if: ${{ !cancelled() && inputs.mode == 'release' && needs.preflight.result == 'success' && needs.mobile.result == 'success' && (needs.production.result == 'success' || (needs.plan.outputs.scope == 'none' && needs.production.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
