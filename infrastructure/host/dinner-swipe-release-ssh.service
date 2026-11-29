@@ -1,0 +1,17 @@
+[Unit]
+Description=Dinner Swipe restricted release SSH listener
+After=network.target
+
+[Service]
+Type=simple
+RuntimeDirectory=dinner-swipe-release-sshd
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/sbin/sshd -t -f /etc/dinner-swipe/release-sshd.conf
+ExecStart=/usr/sbin/sshd -D -e -f /etc/dinner-swipe/release-sshd.conf
+Restart=on-failure
+RestartSec=3
+KillMode=process
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

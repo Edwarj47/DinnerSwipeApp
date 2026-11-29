@@ -192,6 +192,7 @@ jobs:
           DEPLOY_KEY: ${{ secrets.DINNER_DEPLOY_KEY }}
           KNOWN_HOSTS: ${{ secrets.DINNER_DEPLOY_KNOWN_HOSTS }}
           DEPLOY_HOST: ${{ vars.DINNER_DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DINNER_DEPLOY_PORT }}
           DEPLOY_USER: ${{ vars.DINNER_DEPLOY_USER }}
           TARGET: ${{ inputs.target }}
           SOURCE_SHA: ${{ inputs.sha }}
@@ -203,6 +204,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ && "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          DEPLOY_PORT="${DEPLOY_PORT:-22}"
+          [[ "$DEPLOY_PORT" =~ ^[1-9][0-9]{0,4}$ && "$DEPLOY_PORT" -le 65535 ]]
+          export DEPLOY_PORT
           [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ && "$MANIFEST_DIGEST" =~ ^[a-f0-9]{64}$ ]]
           [[ "$TARGET" =~ ^(staging|production)$ && "$SCOPE" =~ ^(api-web|web|api|api-worker-web)$ ]]
           install -d -m 700 "$RUNNER_TEMP/dinner-ssh"
@@ -213,6 +217,21 @@ jobs:
           if [ "$PROTOCOL" = reviewed-v2 ]; then
             node infrastructure/scripts/release-transport.cjs
           else
-            ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o UserKnownHostsFile="$RUNNER_TEMP/dinner-ssh/known_hosts" -i "$RUNNER_TEMP/dinner-ssh/key" "$DEPLOY_USER@$DEPLOY_HOST" "release-v1 $TARGET $SOURCE_SHA $MANIFEST_DIGEST $SCOPE"
+            ssh -p "$DEPLOY_PORT" -o ConnectTimeout=15 -o ConnectionAttempts=1 -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o UserKnownHostsFile="$RUNNER_TEMP/dinner-ssh/known_hosts" -i "$RUNNER_TEMP/dinner-ssh/key" "$DEPLOY_USER@$DEPLOY_HOST" "release-v1 $TARGET $SOURCE_SHA $MANIFEST_DIGEST $SCOPE"
           fi
           printf 'manifest=%s\n' "$MANIFEST_DIGEST" >> "$GITHUB_OUTPUT"
+  report:
+    needs: [candidate, promote, deploy]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Show deployment status and where to QC
+        env:
+          TARGET: ${{ inputs.target }}
+          SOURCE_SHA: ${{ inputs.sha }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+        run: node infrastructure/scripts/release-summary.cjs

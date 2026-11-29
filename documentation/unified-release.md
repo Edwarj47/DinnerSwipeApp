@@ -57,12 +57,32 @@ The installed CLI does not support `--skip-ssh-key`.
 | `DINNER_IOS_SUBMIT_READY=true`               | Managed App Store Connect submission credentials                    |
 
 Each VPS environment needs `DINNER_RELEASE_ENABLED=reviewed-v2`,
-`DINNER_DEPLOY_HOST`, `DINNER_DEPLOY_USER`, and separate protected
+`DINNER_DEPLOY_HOST`, `DINNER_DEPLOY_PORT`, `DINNER_DEPLOY_USER`, and separate protected
 `DINNER_DEPLOY_KEY` / `DINNER_DEPLOY_KNOWN_HOSTS` secrets. Application/provider
 secrets stay on the VPS.
 Initial rehearsal uses `DINNER_UNIFIED_RELEASE_ENABLED=staging-v1` and the staging
 readiness flag; production remains disabled. A GitHub environment review must be
 approved by the human owner, never automatically by the operator's stored token.
+
+The **release** approval allows preflight checks; **staging** permits the staged
+deployment. A production release later has its own **production** approval. These
+are distinct gates, even though GitHub shows them within the same workflow run.
+
+## Where To QC
+
+Open `https://staging.dinner.dcss.dev` after the staging deployment reports success.
+The run summary links there and identifies the exact source. A green candidate
+build is not proof that this candidate is deployed; a failed deployment leaves
+staging on its previous version. Production and APK/TestFlight builds are not the
+QC target for a staging-only rehearsal.
+
+The private gateway requires a separate username/password, available only through
+`sudo head -n 2 /etc/dinner-swipe/staging-access.env` on the VPS. View it privately;
+do not paste it into chat or workflow logs. Then use an isolated staging app account
+(fixture credentials: `sudo cat /etc/dinner-swipe/staging-app-access.env`). Your
+production login, recipes and logs are intentionally not copied. Providers and
+billing are disabled; use staging for UI/local API checks, not paid-provider or
+native-device acceptance testing.
 
 ## Host And Staging
 
@@ -71,6 +91,16 @@ Install reviewed scripts root-owned under `/opt/dinner-swipe-release`, outside t
 writable checkout. Use tier-bound forced SSH keys, no general shell, forwarding,
 PTY, Docker group membership or unrestricted sudo. Do not use a privileged
 self-hosted GitHub runner on this shared VPS.
+
+The host blocks ordinary external SSH on port22. The owner-approved dedicated
+listener uses port2222 and only `ds-release-stage`/`ds-release-prod`, key-only
+authentication and fixed commands. Its standalone configuration/service are in
+`infrastructure/host`; global sshd settings remain unchanged. Pin the server's
+trusted Ed25519 host key under `[187.77.15.246]:2222`, set each environment's
+`DINNER_DEPLOY_PORT=2222`, and retain strict host-key checking. Back up UFW before
+adding its single2222/tcp rule. Rollback stops/disables only
+`dinner-swipe-release-ssh.service` and removes that exact rule, never the port22
+denial or unrelated firewall rules. SSH connection timeout is15seconds.
 
 The ingress verifies GitHub's RSA signature, issuer/audience, immutable repository
 and owner IDs, main/source/workflow/environment, short expiry and single-use
