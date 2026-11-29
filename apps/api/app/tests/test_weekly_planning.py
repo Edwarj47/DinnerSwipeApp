@@ -1,5 +1,6 @@
-from contextlib import AbstractContextManager
-from datetime import date, datetime, timedelta
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, cast
 from unittest.mock import patch
 
@@ -23,8 +24,24 @@ def user_for(db: Session) -> User:
     return db.scalars(select(User)).one()
 
 
-def freeze(iso: str) -> AbstractContextManager[Any]:
-    return patch("app.services.planning.now_utc", return_value=datetime.fromisoformat(iso))
+@contextmanager
+def freeze(iso: str) -> Iterator[None]:
+    now = datetime.fromisoformat(iso)
+    # Recipe grocery reconciliation also uses a UTC query guard before per-user planning.
+    with (
+        patch("app.services.planning.now_utc", return_value=now),
+        patch("app.services.recipes.datetime", wraps=datetime) as recipe_clock,
+    ):
+        recipe_clock.now.return_value = now
+        recipe_clock.utcnow.return_value = now.astimezone(UTC).replace(tzinfo=None)
+        yield
+
+
+def test_freeze_keeps_planning_and_recipe_query_clocks_aligned() -> None:
+    from app.services.recipes import current_week_start
+
+    with freeze("2026-11-08T18:00:00+00:00"):
+        assert current_week_start() == date(2026, 11, 2)
 
 
 def settings(client: TestClient, headers: dict[str, str], **changes: Any) -> Response:

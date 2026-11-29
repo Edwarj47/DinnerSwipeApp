@@ -1050,6 +1050,7 @@ def test_patch_rate_limit_validation_and_no_store(
     campaign: ContentCampaign,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(service, "_now", lambda now=None: now if now is not None else NOW)
     response = client.patch(f"{ROOT}/campaign", headers=auth_headers, json={"paused": True})
     assert response.status_code == 200 and response.json()["campaign"]["status"] == "paused"
     for value in ("true", 1, None):
