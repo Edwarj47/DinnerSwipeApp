@@ -2,14 +2,14 @@
 
 ## Implemented Versus Active
 
-The repository now supplies strengthened CI, a manual reviewed API/web release
-workflow, isolated staging templates and a restricted host executor. **Deployment
-is not activated**. See [unified-release.md](unified-release.md) for the new single
-Release entry point, OIDC manifest/approval transport and activation gates. The
-owner-approved isolated staging stack now passes loopback health and browser
-checks; its private backup is verified. GitHub administrator login, GoDaddy DNS,
-private TLS access, restricted SSH installation and reviewed promotion rehearsal
-remain required. Source tests do not prove an end-to-end deployment.
+Protected staging deployment is active and its first complete GitHub rehearsal
+passed for source `d6f8f37073b2b90e947655b61c16dfd06838eb14`, run46334752359.
+Production and mobile activation remain separate gates. See
+[unified-release.md](unified-release.md) for the single Release entry point, OIDC
+transport and current controls. Staging's public TLS, private access, restricted
+SSH, exact-image deployment and readiness were verified; production promotion and
+rollback acceptance must be recorded separately. Source tests alone are not
+deployment proof.
 
 Ordinary pushes run validation, not production deployment. A reviewed staging
 candidate is built once, smoke-tested and recorded with immutable GHCR image
@@ -95,6 +95,14 @@ These are operator prerequisites, not changes already made by this task:
    This is not the current build-context Compose file. Configurations resolving to
    build contexts, mutable service images, wrong database boundaries, ports or
    staging volumes fail closed. Do not run `compose down`, prune or remove orphans.
+   `sudo node infrastructure/scripts/prepare-production.cjs --inspect` compares
+   the source configuration with actual running service settings without writes.
+   After committed-code review and both ownership claims, `--prepare` takes a
+   verified private backup and creates root-private production control with
+   activation still disabled. Existing databases, volumes, mounts, ports, runtime
+   roles, resource limits and provider settings must match; production environment
+   drift stops release until the protected snapshot is reviewed again. Generated
+   Compose contains secrets and must never be printed or committed.
 7. Configure private registry pull access on the host. Publish/download the workflow
    manifest through the reviewed operator path, validate its exact CI and digests,
    and install `/etc/dinner-swipe/manifests/<sha>.json`. Approve only that SHA,

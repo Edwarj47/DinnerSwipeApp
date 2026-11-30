@@ -1,5 +1,9 @@
 # Production Billing Readiness
 
+For current Basic-free pricing, native billing status, artifacts and owner setup
+steps, see [Store Subscription Setup](launch/store-setup-current.md). The release12
+record below is historical, not the current subscription product specification.
+
 The release-12 record below is historical. The undeployed November 17 welcome
 offer gives eligible new verified accounts 30 days of Premium without a card or
 automatic charge, separately from paid subscriptions. See

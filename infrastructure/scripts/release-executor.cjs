@@ -48,6 +48,17 @@ async function hashFile(file) {
   for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
   return hash.digest("hex");
 }
+async function assertSourceFingerprints(config, stat = fs.lstatSync, hash = hashFile) {
+  const root = "/home/codexvps/Desktop/projects/dinner-swipe/";
+  const files = ["docker-compose.yml", ".env", ".env.fatsecret"].map(name => root + name).sort();
+  if (JSON.stringify(Object.keys(config.sourceFingerprints || {}).sort()) !== JSON.stringify(files))
+    throw Error("Production source fingerprints require the reviewed Compose and environment files");
+  for (const file of files) {
+    const value = stat(file);
+    if (!value.isFile() || value.isSymbolicLink() || value.size > 524288 || (path.basename(file).startsWith(".env") && value.mode & 0o077) || !/^[a-f0-9]{64}$/.test(config.sourceFingerprints[file]) || (await hash(file)) !== config.sourceFingerprints[file])
+      throw Error("Production configuration changed; review and regenerate its protected snapshot before release");
+  }
+}
 function stagingProof(proof, request, m, now = Date.now()) {
   if (
     proof.sha !== request.sha ||
@@ -259,6 +270,7 @@ async function execute(request) {
       ),
     );
     stagingProof(proof, request, m);
+    await assertSourceFingerprints(config);
   }
   contract.privateFile(config.composeFile);
   contract.privateFile(config.environmentFile);
@@ -319,6 +331,7 @@ async function execute(request) {
       compose("--profile", "bootstrap", "config", "--format", "json"),
     );
     if (stage) contract.stagingResolved(resolved, validated);
+    else contract.productionResolved(resolved);
     const readyUrl = contract.readinessUrl(request.tier, resolved, validated);
     const web = services.some((service) => service.endsWith("web"))
       ? contract.webUrl(request.tier, resolved, validated)
@@ -415,6 +428,7 @@ async function execute(request) {
       )
         throw Error("Image source label does not match the approved SHA");
     }
+    if (!stage) await assertSourceFingerprints(config);
     if (revision !== m.schema) {
       compose(
         "--profile",
@@ -578,9 +592,10 @@ if (require.main === module) {
     });
 }
 module.exports = {
+  assertSourceFingerprints,
+  backup,
   approval,
   execute,
-  backup,
   hashFile,
   stagingProof,
   ready,

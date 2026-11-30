@@ -21,6 +21,8 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
         }),
         page = await context.newPage(),
         errors = [];
+      let weeklyFixture = false;
+      const weeklyWrites = [];
       let showWelcome = false,
         verifyEmail = false;
       page.on("pageerror", (error) => errors.push(error.message));
@@ -45,6 +47,10 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
             body: JSON.stringify(data),
           });
         if (req.method() !== "GET") {
+          if (p.startsWith("/api/v1/weekly-plans/")) {
+            weeklyWrites.push(p);
+            return route.abort();
+          }
           if (p === "/api/v1/profile/onboarding") {
             assert.equal(req.method(), "PATCH");
             showWelcome = false;
@@ -118,7 +124,7 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
           return reply({
             id: "smoke-plan",
             week_start: "2026-11-16",
-            slots: [],
+            slots: weeklyFixture ? [{ id: "qc-slot", slot_type: "meal", slot_date: "2026-11-21", recipe_id: "qc-recipe", recipe_name: "QC weekly meal", servings: 2, sort_order: 0 }] : [],
             meal_target: 2,
           });
         return reply([]);
@@ -221,6 +227,29 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
       await servings.fill("4");
       await requiredWarning.waitFor({ state: "hidden" });
       assert.deepEqual(errors, []);
+      weeklyFixture = true;
+      await page.goto(origin + "/week");
+      await page.getByText("QC weekly meal", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Reset Saturday", exact: true }).click();
+      const resetTitle = page.getByText("Reset saturday?", { exact: true });
+      await resetTitle.waitFor({ state: "visible" });
+      await resetTitle.evaluate(element => {
+        window.__weeklyResetTitles = [element.textContent];
+        window.__weeklyResetObserver = new MutationObserver(() => window.__weeklyResetTitles.push(element.textContent));
+        window.__weeklyResetObserver.observe(element, { childList: true, characterData: true, subtree: true });
+      });
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await resetTitle.waitFor({ state: "hidden" });
+      const resetTitles = await page.evaluate(() => {
+        window.__weeklyResetObserver.disconnect();
+        return window.__weeklyResetTitles;
+      });
+      assert(!resetTitles.includes("Reset ?"), "Closing the reset popup must not clear its day before the fade ends");
+      assert.deepEqual(weeklyWrites, [], "Cancel must not send a plan mutation");
+      await page.getByText("QC weekly meal", { exact: true }).waitFor();
+      if (process.env.SMOKE_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-weekly-cancel.png` });
+      weeklyFixture = false;
       showWelcome = true;
       await page.goto(origin + "/");
       await page

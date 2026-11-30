@@ -222,6 +222,59 @@ function stagingResolved(resolved, env) {
     if (JSON.stringify(networks) !== JSON.stringify(name === "web" ? ["edge", "private"] : ["private"])) throw Error("Only the staging web proxy may join its dedicated loopback edge network");
   }
 }
+function productionResolved(resolved) {
+  const names = ["dinner-swipe-api", "dinner-swipe-postgres", "dinner-swipe-web", "dinner-swipe-worker", "migrate"];
+  if (resolved.name !== "dinner-swipe" || JSON.stringify(Object.keys(resolved.services || {}).sort()) !== JSON.stringify(names.sort()))
+    throw Error("Production must contain only the existing Dinner Swipe services and migration helper");
+  for (const [key, name] of Object.entries({ dinner_swipe_media: "dinner-swipe_dinner_swipe_media", dinner_swipe_postgres_data: "dinner-swipe_dinner_swipe_postgres_data" }))
+    if (resolved.volumes?.[key]?.name !== name || resolved.volumes[key].external)
+      throw Error("Production volumes must retain the existing Dinner Swipe boundaries");
+  if (Object.keys(resolved.volumes).length !== 2 || Object.keys(resolved.networks || {}).length !== 1 || resolved.networks.default?.name !== "dinner-swipe_default" || resolved.networks.default.external)
+    throw Error("Production must retain its existing network and volumes");
+  const databaseUrl = (value, user) => {
+    const url = new URL((value || "").replace("postgresql+psycopg:", "postgresql:"));
+    if (url.protocol !== "postgresql:" || url.hostname !== "dinner-swipe-postgres" || (url.port || "5432") !== "5432" || url.pathname !== "/dinner_swipe" || url.username !== user || !url.password || url.search || url.hash)
+      throw Error("Production database roles and database must remain isolated");
+  };
+  const volumes = (name, expected) => {
+    const actual = (resolved.services[name].volumes || []).map(v => ({ type: v.type, source: v.source, target: v.target, read_only: Boolean(v.read_only) }));
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) throw Error("Production service mounts must remain unchanged");
+  };
+  const db = resolved.services["dinner-swipe-postgres"];
+  if (db.build || !/^sha256:[a-f0-9]{64}$/.test(db.image || "") || db.environment?.POSTGRES_DB !== "dinner_swipe" || db.environment?.POSTGRES_USER !== "dinner_swipe_app")
+    throw Error("Production PostgreSQL must keep its existing image and database identity");
+  volumes("dinner-swipe-postgres", [{ type: "volume", source: "dinner_swipe_postgres_data", target: "/var/lib/postgresql/data", read_only: false }]);
+  for (const name of names) {
+    const service = resolved.services[name];
+    if (JSON.stringify(Object.keys(service.networks || {})) !== JSON.stringify(["default"]) || service.privileged || service.network_mode || service.pid || service.build || service.cap_add?.length || service.devices?.length)
+      throw Error("Production services cannot add privileged modes, networks or build contexts");
+    if (name === "dinner-swipe-postgres") continue;
+    if (!service.read_only || !service.cap_drop?.includes("ALL") || !service.security_opt?.includes("no-new-privileges:true"))
+      throw Error("Production runtime hardening must be retained");
+    if (name === "dinner-swipe-api" || name === "dinner-swipe-worker") {
+      databaseUrl(service.environment?.DATABASE_URL, "dinner_swipe_runtime");
+      for (const key of ["MIGRATION_DATABASE_URL", "DINNER_SWIPE_POSTGRES_PASSWORD", "DINNER_SWIPE_RUNTIME_DB_PASSWORD"])
+        if (service.environment?.[key] !== "") throw Error("Production runtime must not receive migration-owner credentials");
+      const expected = [{ type: "volume", source: "dinner_swipe_media", target: "/app/media", read_only: false }];
+      if (service.volumes?.length === 2) expected.push({ type: "bind", source: "/etc/dinner-swipe/native-billing", target: "/run/secrets/dinner-swipe-native", read_only: true });
+      volumes(name, expected);
+    }
+    if (["dinner-swipe-postgres", "dinner-swipe-worker", "migrate"].includes(name) && service.ports?.length)
+      throw Error("Database, worker and migrations must not publish ports");
+  }
+  if (resolved.services["dinner-swipe-api"].volumes.length !== resolved.services["dinner-swipe-worker"].volumes.length)
+    throw Error("Production API and worker must receive the same protected billing secret mount");
+  if (db.ports?.length) throw Error("Production PostgreSQL must not publish ports");
+  volumes("dinner-swipe-web", [{ type: "bind", source: "/home/codexvps/Desktop/projects/dinner-swipe/backups/android-public", target: "/usr/share/nginx/html/downloads", read_only: true }]);
+  const migrate = resolved.services.migrate;
+  databaseUrl(migrate.environment?.DATABASE_URL, "dinner_swipe_app");
+  if (migrate.environment.MIGRATION_DATABASE_URL !== migrate.environment.DATABASE_URL || JSON.stringify(migrate.profiles) !== JSON.stringify(["bootstrap"]) || migrate.volumes?.length || migrate.container_name || JSON.stringify(migrate.command) !== JSON.stringify(["alembic", "upgrade", "head"]))
+    throw Error("Production migrations require a separate bootstrap-only owner process");
+  if (JSON.stringify(resolved.services["dinner-swipe-worker"].command) !== JSON.stringify(["python", "-m", "app.workers.runner"]))
+    throw Error("Production worker command must be preserved");
+  readinessUrl("production", resolved);
+  webUrl("production", resolved);
+}
 function readinessUrl(tier, resolved, env = {}) {
   const service = tier === "staging" ? "web" : "dinner-swipe-api",
     target = tier === "staging" ? 8080 : 8000,
@@ -277,6 +330,7 @@ module.exports = {
   REPOSITORY,
   dockerEnvironment,
   stagingResolved,
+  productionResolved,
   readinessUrl,
   webUrl,
 };

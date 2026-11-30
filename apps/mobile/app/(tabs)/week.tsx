@@ -96,6 +96,7 @@ function WeekContent({ selectedWeek, onCurrentWeek, onNavigate }: { selectedWeek
   const [status, setStatus] = useTransientMessage(statusIsError);
   const [expandedSlotId, setExpandedSlotId] = useState<string | null>(null);
   const [resetScope, setResetScope] = useState<{ date: string | null; label: string } | null>(null);
+  const [resetVisible, setResetVisible] = useState(false);
   const [addDay, setAddDay] = useState<{ iso: string; label: string } | null>(null);
   const [duplicateSlot, setDuplicateSlot] = useState<WeeklySlot | null>(null);
   const profile = useQuery({ queryKey: ["profile"], queryFn: () => apiFetch<UserProfile>("/api/v1/profile"), retry: false });
@@ -145,7 +146,7 @@ function WeekContent({ selectedWeek, onCurrentWeek, onNavigate }: { selectedWeek
       const returnedIds = (data?.slots ?? []).filter((slot: WeeklySlot) => !scope.date || slot.slot_date === scope.date).flatMap((slot: WeeklySlot) => slot.recipe_id ? [slot.recipe_id] : []);
       usePlannerStore.getState().returnToDiscover(returnedIds, plannerContextKey(plan));
       cachePlan(queryClient, plan);
-      setResetScope(null);
+      setResetVisible(false);
       setExpandedSlotId(null);
       setStatusIsError(false);
       setStatus(`${scope.label} reset. Meals returned to Discover.`);
@@ -221,8 +222,16 @@ function WeekContent({ selectedWeek, onCurrentWeek, onNavigate }: { selectedWeek
 
   function requestReset(scope: { date: string | null; label: string }) {
     if (busy) return;
-    if (profile.isError || shouldConfirmPlanReset(profile.data)) setResetScope(scope);
+    if (profile.isError || shouldConfirmPlanReset(profile.data)) {
+      reset.reset();
+      setResetScope(scope);
+      setResetVisible(true);
+    }
     else reset.mutate(scope);
+  }
+
+  function closeReset() {
+    if (!reset.isPending) setResetVisible(false);
   }
 
   return (
@@ -362,14 +371,14 @@ function WeekContent({ selectedWeek, onCurrentWeek, onNavigate }: { selectedWeek
           </View>
         </View>
       </Modal>
-      <Modal visible={!!resetScope} transparent animationType="fade" onRequestClose={() => { if (!reset.isPending) setResetScope(null); }}>
+      <Modal visible={resetVisible} transparent animationType="fade" onRequestClose={closeReset}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalPanel}>
             <Text style={styles.groupTitle}>Reset {resetScope?.label.toLowerCase()}?</Text>
             <Text style={styles.modalCopy}>Selected meals return to Discover. Saved recipes, favorites, hidden meals, and logged nutrition stay unchanged.</Text>
             <View style={styles.actions}>
-              <Button label="Cancel" icon="close" disabled={reset.isPending} onPress={() => setResetScope(null)} />
-              <Button label={reset.isPending ? "Resetting..." : "Confirm reset"} icon="refresh" variant="danger" disabled={reset.isPending} onPress={() => { if (resetScope) reset.mutate(resetScope); }} />
+              <Button label="Cancel" icon="close" disabled={reset.isPending || !resetVisible} onPress={closeReset} />
+              <Button label={reset.isPending ? "Resetting..." : "Confirm reset"} icon="refresh" variant="danger" disabled={reset.isPending || !resetVisible} onPress={() => { if (resetVisible && resetScope) reset.mutate(resetScope); }} />
             </View>
             {reset.isError ? <Text accessibilityRole="alert" style={styles.error}>Reset failed. Nothing was confirmed. Please try again.</Text> : null}
           </View>

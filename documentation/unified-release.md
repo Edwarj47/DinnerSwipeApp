@@ -167,3 +167,43 @@ No automatic paid fallback, signing change or duplicate deployment is permitted.
 VPS journals and verified database/media/environment backups remain private.
 Eligible failures roll back only affected images. A timeout is an unknown outcome;
 inspect the existing durable job before dispatching another release.
+
+## Production Preparation
+
+The first protected staging release passed in run `46334752359`. Its production
+and mobile jobs were intentionally skipped because the run selected staging only.
+The weekly reset Cancel fix now retains the selected day throughout dismissal;
+Cancel never calls the reset endpoint.
+
+Before enabling production, inspect the existing deployment without changing it:
+
+```bash
+sudo node infrastructure/scripts/prepare-production.cjs --inspect
+```
+
+After committing and reviewing the preparation helpers, hold both cooperative
+claims and run `--prepare` once. It verifies the current service settings and
+creates checksum-verified database/media/environment backups. It writes a
+root-private, image-only production definition but leaves production **disabled**.
+It does not replace containers, migrate a database, enable billing, or publish
+mobile updates. Do not print the generated Compose file: it contains application
+secrets. Keep its private backup and pinned current database image for recovery.
+
+The snapshot preserves the existing runtime role, provider settings, media and
+download mounts, loopback ports and resource limits. Only a separate bootstrap
+migration process receives the database-owner connection. Source fingerprints are
+captured before rendering, checked after backup, and rechecked before a release
+mutates services. Later changes to the canonical Compose/environment files stop
+promotion until the protected snapshot is reviewed and regenerated.
+
+A controlled staging-only recovery exercise on November 29 used cached approved
+images and an in-memory readiness failure. The real executor took backups and
+ran its scoped rollback branch; readiness, data fingerprints and unrelated
+container IDs were preserved. This is a **same-image branch rehearsal**, not proof
+of a cross-version production rollback or schema downgrade. No failure hook was
+installed in the control plane. Production activation still requires an explicit
+operator review, correct protected variables, and exact-candidate staging proof.
+
+For store product creation and the remaining purchase tests, follow
+[Store Subscription Setup](launch/store-setup-current.md). A billing-enabled
+binary is not evidence of a configured or successfully tested subscription.

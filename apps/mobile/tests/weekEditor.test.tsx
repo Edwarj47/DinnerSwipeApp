@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
-import { Dimensions, StyleSheet, Text } from "react-native";
+import { Dimensions, Modal, StyleSheet, Text } from "react-native";
 
 import WeekScreen from "@/app/(tabs)/week";
 import GroceryScreen from "@/app/(tabs)/grocery";
@@ -64,6 +64,12 @@ beforeEach(() => {
       if (failAction) throw new Error("Unable to remove meal. Try again.");
       removed = true;
     }
+    if (pathname === "/api/v1/weekly-plans/current/reset" && options?.method === "POST") {
+      if (failAction) throw new Error("Unable to reset this day. Try again.");
+      const { slot_date } = JSON.parse(String(options.body));
+      if (!slot_date || slot.slot_date === slot_date) removed = true;
+      extraSlots = extraSlots.filter(item => slot_date && item.slot_date !== slot_date);
+    }
     if (path === "/api/v1/macros/confirmations") {
       if (failAction) throw new Error("Unable to log meal. Try again.");
       return { id: "log", ...JSON.parse(String(options?.body)) };
@@ -93,6 +99,58 @@ async function openDuplicate(screen: ReturnType<typeof mount>) {
   fireEvent.press(await screen.findByLabelText("Edit"));
   fireEvent.press(screen.getByLabelText("Duplicate Ground Beef"));
 }
+
+test.each(["Reset Monday", "Reset week"])("cancelling %s leaves the plan and reset endpoint untouched", async trigger => {
+  const screen = mount(<WeekScreen />);
+  try {
+    await screen.findByLabelText("Edit");
+    fireEvent.press(screen.getByLabelText(trigger));
+    expect(screen.getByLabelText("Confirm reset")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Cancel"));
+    expect(screen.queryByLabelText("Confirm reset")).toBeNull();
+    expect(screen.getByText("Ground Beef")).toBeTruthy();
+    expect(plan().slots).toEqual([initialSlot]);
+    expect(request.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
+    fireEvent.press(screen.getByLabelText(trigger));
+    expect(screen.getByText(trigger === "Reset Monday" ? "Reset monday?" : "Reset this week?")).toBeTruthy();
+  } finally { screen.close(); }
+});
+
+test("requesting dismissal behaves like Cancel, without resetting the selected day", async () => {
+  const screen = mount(<WeekScreen />);
+  try {
+    await screen.findByLabelText("Edit");
+    fireEvent.press(screen.getByLabelText("Reset Monday"));
+    const dialog = screen.UNSAFE_getAllByType(Modal).find(node => node.props.visible);
+    expect(dialog).toBeDefined();
+    act(() => dialog!.props.onRequestClose());
+    expect(screen.queryByLabelText("Confirm reset")).toBeNull();
+    expect(plan().slots).toEqual([initialSlot]);
+    expect(request.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
+  } finally { screen.close(); }
+});
+
+test("only Confirm reset clears the selected day, and a failed attempt can be cancelled and reopened cleanly", async () => {
+  const screen = mount(<WeekScreen />);
+  try {
+    await screen.findByLabelText("Edit");
+    fireEvent.press(screen.getByLabelText("Reset Monday"));
+    failAction = true;
+    fireEvent.press(screen.getByLabelText("Confirm reset"));
+    await screen.findByText("Reset failed. Nothing was confirmed. Please try again.");
+    expect(plan().slots).toEqual([initialSlot]);
+    fireEvent.press(screen.getByLabelText("Cancel"));
+    failAction = false;
+    fireEvent.press(screen.getByLabelText("Reset Monday"));
+    expect(screen.queryByText("Reset failed. Nothing was confirmed. Please try again.")).toBeNull();
+    fireEvent.press(screen.getByLabelText("Confirm reset"));
+    await screen.findByText("Monday reset. Meals returned to Discover.");
+    expect(screen.queryByText("Ground Beef")).toBeNull();
+    expect(request).toHaveBeenCalledWith("/api/v1/weekly-plans/current/reset?week_start=2026-09-28", {
+      method: "POST", body: JSON.stringify({ slot_date: "2026-09-28" })
+    });
+  } finally { screen.close(); }
+});
 
 test("day menu has the full week, closes without changing a meal, and replaces the chip and Replace controls", async () => {
   const screen = mount(<WeekScreen />);

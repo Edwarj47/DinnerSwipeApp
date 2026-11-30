@@ -3,6 +3,10 @@
 Engineering runbook, November 19, 2026. No provider resources, paid subscriptions,
 signing credentials or tax registrations are created by this document.
 
+For the current artifact/configuration state and owner console steps, use
+[Store Subscription Setup](store-setup-current.md). The release order below
+describes runtime 0.3.0 historically; current source/runtime is 0.3.1 (32).
+
 ## Plan And Store Records
 
 Use the unchanged application identity `dev.dcss.dinnerswipe` on Android and iOS.
@@ -114,8 +118,10 @@ purchase test. Keep review credentials and sandbox testers separate.
    readiness at the new migration head and preserve unrelated containers.
 3. Supply protected store configuration to API and worker in the intended test
    environment. Check no secret entered mobile configuration or logs.
-4. Build runtime 0.3.0/code31; keep preview APK distribution, Play AAB and iOS archive
-   distinct. The old runtime cannot acquire the new native module through OTA.
+4. Use the reviewed current native runtime (0.3.1/code32 as of November29); keep
+   preview APK distribution, Play AAB and iOS archive distinct. iOS32 already
+   exists, while Android's latest production AAB is still0.2.2/code30. The old
+   Android runtime cannot acquire the new native module through OTA.
 5. Perform the acceptance matrix below. Enable each purchase provider and account
    fulfillment only after its prerequisites pass; update public policies/forms to
    match what is actually live.
