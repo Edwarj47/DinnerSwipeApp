@@ -61,6 +61,9 @@ OTA update using an already verified compatible binary. OTA still requires the
 protected mobile activation, exact successful CI, unchanged runtime contract,
 production Expo environment and validated channel/binary/source checks. Leave
 submission readiness false if managed upload credentials have not been verified.
+OTA and native store submission are mutually exclusive: OTA never lists, requests,
+or polls store submissions, including when a compatible AAB was uploaded manually.
+The selected binary's native contract and production channel are still verified.
 
 Each VPS environment needs `DINNER_RELEASE_ENABLED=reviewed-v2`,
 `DINNER_DEPLOY_HOST`, `DINNER_DEPLOY_PORT`, `DINNER_DEPLOY_USER`, and separate protected

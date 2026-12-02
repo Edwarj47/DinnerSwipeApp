@@ -100,6 +100,12 @@ function requireSubmissionReadiness(mode, platform, env) {
     throw Error("Verify protected store-submission credentials before building or submitting a native binary");
 }
 
+async function publishSelection(mode, { ota, submit }) {
+  if (mode === "ota") return ota();
+  if (mode === "native" || mode === "embedded") return submit();
+  throw Error("Unknown mobile publication mode");
+}
+
 function verifySubmission(submission, platform, buildId) {
   if (
     !UUID.test(submission.id || "") ||
@@ -431,107 +437,111 @@ async function main() {
     !archive.pathname.endsWith(platform === "android" ? ".aab" : ".ipa")
   )
     throw Error("Finished store artifact is missing");
-  const submissions = () =>
-    pages((offset) =>
-      eas([
-        "submit:list",
-        "--platform",
-        platform,
-        "--limit",
-        "50",
-        "--offset",
-        String(offset),
-      ]),
-    ).filter((item) => item.submittedBuild?.id === build.id);
-  let matches = submissions();
-  if (prior?.submissionId) {
-    if (!UUID.test(prior.submissionId))
-      throw Error("Invalid prior submission ID");
-    const existing = eas(["submit:view", prior.submissionId]);
-    verifySubmission(existing, platform, build.id);
-    matches.unshift(existing);
-  }
-  if (!matches.length) {
-    intent("submit");
-    eas(
-      [
-        "submit",
-        "--platform",
-        platform,
-        "--profile",
-        "production",
-        "--id",
-        build.id,
-        "--no-wait",
-        ...(platform === "ios" ? ["--no-auto-testflight-setup"] : []),
-      ],
-      false,
-    );
-    matches = submissions();
-  }
-  if (!matches.length)
-    throw Error(
-      "Submission acknowledgement is pending. Check Expo before retrying; the build will be reused.",
-    );
-  let submitted =
-    matches.find((item) => item.status === "FINISHED") || matches[0];
-  verifySubmission(submitted, platform, build.id);
-  output.submissionId = submitted.id;
-  save();
-  submitted = await poll(() => {
-    const item = submissions().find((item) => item.id === submitted.id);
-    if (!item) throw Error("Cannot verify the existing submission");
-    return verifySubmission(item, platform, build.id);
-  }, `${platform} submission ${submitted.id}`);
-  if (selected.mode === "ota") {
-    // Read full update metadata, not only the human-readable update-list summaries.
-    const recent = pages(
-      (offset) =>
-        eas([
-          "update:list",
-          "--branch",
+  await publishSelection(selected.mode, {
+    submit: async () => {
+      const submissions = () =>
+        pages((offset) =>
+          eas([
+            "submit:list",
+            "--platform",
+            platform,
+            "--limit",
+            "50",
+            "--offset",
+            String(offset),
+          ]),
+        ).filter((item) => item.submittedBuild?.id === build.id);
+      let matches = submissions();
+      if (prior?.submissionId) {
+        if (!UUID.test(prior.submissionId))
+          throw Error("Invalid prior submission ID");
+        const existing = eas(["submit:view", prior.submissionId]);
+        verifySubmission(existing, platform, build.id);
+        matches.unshift(existing);
+      }
+      if (!matches.length) {
+        intent("submit");
+        eas(
+          [
+            "submit",
+            "--platform",
+            platform,
+            "--profile",
+            "production",
+            "--id",
+            build.id,
+            "--no-wait",
+            ...(platform === "ios" ? ["--no-auto-testflight-setup"] : []),
+          ],
+          false,
+        );
+        matches = submissions();
+      }
+      if (!matches.length)
+        throw Error(
+          "Submission acknowledgement is pending. Check Expo before retrying; the build will be reused.",
+        );
+      let submitted =
+        matches.find((item) => item.status === "FINISHED") || matches[0];
+      verifySubmission(submitted, platform, build.id);
+      output.submissionId = submitted.id;
+      save();
+      submitted = await poll(() => {
+        const item = submissions().find((item) => item.id === submitted.id);
+        if (!item) throw Error("Cannot verify the existing submission");
+        return verifySubmission(item, platform, build.id);
+      }, `${platform} submission ${submitted.id}`);
+    },
+    ota: async () => {
+      // Read full update metadata, not only the human-readable update-list summaries.
+      const recent = pages(
+        (offset) =>
+          eas([
+            "update:list",
+            "--branch",
+            "production",
+            "--platform",
+            platform,
+            "--runtime-version",
+            contract.version,
+            "--limit",
+            "50",
+            "--offset",
+            String(offset),
+          ]).currentPage,
+      );
+      let update;
+      for (const group of recent) {
+        const updates = eas(["update:view", group.group]);
+        update = verifiedUpdate(updates, context);
+        if (update) break;
+      }
+      if (!update) {
+        intent("ota");
+        const updates = eas([
+          "update",
+          "--channel",
+          "production",
+          "--environment",
           "production",
           "--platform",
           platform,
-          "--runtime-version",
-          contract.version,
-          "--limit",
-          "50",
-          "--offset",
-          String(offset),
-        ]).currentPage,
-    );
-    let update;
-    for (const group of recent) {
-      const updates = eas(["update:view", group.group]);
-      update = verifiedUpdate(updates, context);
-      if (update) break;
-    }
-    if (!update) {
-      intent("ota");
-      const updates = eas([
-        "update",
-        "--channel",
-        "production",
-        "--environment",
-        "production",
-        "--platform",
-        platform,
-        "--message",
-        `Release ${source}`,
-      ]);
-      update = verifiedUpdate(updates, context);
-    }
-    if (!update || !UUID.test(update.id))
-      throw Error(
-        "Unable to verify the exact published update; inspect Expo before retrying",
-      );
-    output.updateId = update.id;
-  }
+          "--message",
+          `Release ${source}`,
+        ]);
+        update = verifiedUpdate(updates, context);
+      }
+      if (!update || !UUID.test(update.id))
+        throw Error(
+          "Unable to verify the exact published update; inspect Expo before retrying",
+        );
+      output.updateId = update.id;
+    },
+  });
   output.status = "verified";
   save();
   console.log(
-    `${platform} ${output.mode} verified. ${platform === "ios" ? "Uploaded to TestFlight; Apple processing/device acceptance remain separate." : "Uploaded to Google Play internal testing; tester acceptance remains separate."}`,
+    `${platform} ${output.mode} verified. ${selected.mode === "ota" ? "Published an OTA update for compatible installed builds; no store submission was requested." : platform === "ios" ? "Uploaded to TestFlight; Apple processing/device acceptance remain separate." : "Uploaded to Google Play internal testing; tester acceptance remains separate."}`,
   );
 }
 
@@ -559,6 +569,7 @@ module.exports = {
   compatible,
   chooseBuild,
   requireSubmissionReadiness,
+  publishSelection,
   verifySubmission,
   channel,
   verifiedUpdate,

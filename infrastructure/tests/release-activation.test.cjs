@@ -9,6 +9,25 @@ const {
   sudoPolicy,
   authorizedKey,
 } = require("../scripts/install-release-host.cjs");
+test("all external workflow actions remain immutable Node 24-generation pins", () => {
+  const workflows = path.join(__dirname, "../../.github/workflows");
+  const retired = [
+    "11d5960a326750d5838078e36cf38b85af677262",
+    "49933ea5288caeca8642d1e84afbd3f7d6820020",
+    "a26af69be951a213d495a4c3e4e4022e16d87065",
+    "ea165f8d65b6e75b540449e92b4886f43607fa02",
+  ];
+  for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name))) {
+    const source = fs.readFileSync(path.join(workflows, file), "utf8");
+    for (const line of source.split("\n").filter((line) => /\buses:/.test(line))) {
+      if (line.includes("uses: ./")) continue;
+      assert.match(line, /uses: actions\/[\w-]+@[a-f0-9]{40} # v[7-9]\./, file);
+      for (const sha of retired) assert(!line.includes(sha), `${file}: retired Node 20 action`);
+    }
+    assert(!source.includes("ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION"), file);
+    for (const match of source.matchAll(/node-version: "([^"]+)"/g)) assert.equal(match[1], "22");
+  }
+});
 test("staging-only activation never authorizes production or mobile", () => {
   const env = {
     MODE: "staging",

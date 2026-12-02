@@ -59,10 +59,10 @@ jobs:
     outputs:
       manifest: ${{ steps.existing.outputs.digest || steps.manifest.outputs.digest }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - name: Verify trusted exact-commit CI before building
@@ -126,7 +126,7 @@ jobs:
           const bytes=Buffer.from(JSON.stringify(value,null,2)+'\n');fs.writeFileSync('release-manifest.json',bytes);
           fs.appendFileSync(process.env.GITHUB_OUTPUT,`digest=${crypto.createHash('sha256').update(bytes).digest('hex')}\n`);
           NODE
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.existing.outputs.same_run != 'true'
         with:
           name: reviewed-release-manifest
@@ -140,10 +140,10 @@ jobs:
     outputs:
       manifest: ${{ steps.existing.outputs.digest }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - name: Recheck trusted CI without rebuilding or republishing
@@ -175,10 +175,10 @@ jobs:
         env:
           ENABLED: ${{ vars.DINNER_RELEASE_ENABLED }}
         run: test "$ENABLED" = reviewed-v1 || test "$ENABLED" = reviewed-v2
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - name: Retrieve the exact candidate manifest for the OIDC ingress
@@ -226,7 +226,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Show deployment status and where to QC

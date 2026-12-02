@@ -11,6 +11,7 @@ const {
   compatible,
   chooseBuild,
   requireSubmissionReadiness,
+  publishSelection,
   testingProfile,
   verifySubmission,
   verifiedUpdate,
@@ -61,6 +62,32 @@ test("OTA needs no store-upload credentials, but native publications retain the 
   }
   assert.throws(() => requireSubmissionReadiness("unknown", "android", {}));
   assert.throws(() => requireSubmissionReadiness("ota", "unknown", {}));
+});
+test("OTA publication never enters store submission, including manually uploaded binaries", async () => {
+  const selected = chooseBuild([build], context, read, ancestor);
+  assert.equal(selected.mode, "ota");
+  const calls = [];
+  const result = await publishSelection(selected.mode, {
+    ota: async () => { calls.push("ota"); return "update-id"; },
+    submit: () => { throw Error("OTA must not list, request or poll store submissions"); },
+  });
+  assert.equal(result, "update-id");
+  assert.deepEqual(calls, ["ota"]);
+});
+test("native and embedded publication submit only; unknown modes have no side effects", async () => {
+  for (const mode of ["native", "embedded"]) {
+    let submissions = 0;
+    assert.equal(await publishSelection(mode, {
+      submit: async () => { submissions++; return "submission-id"; },
+      ota: () => { throw Error("Native publication must not publish OTA"); },
+    }), "submission-id");
+    assert.equal(submissions, 1);
+  }
+  const unexpected = () => { throw Error("Unexpected publication effect"); };
+  await assert.rejects(publishSelection("unknown", { ota: unexpected, submit: unexpected }), /Unknown/);
+  await assert.rejects(publishSelection("ota", {
+    ota: async () => { throw Error("Provider failure"); }, submit: unexpected,
+  }), /Provider failure/);
 });
 test("GitHub setup is repeatable without removing existing review or wait protection", () => {
   const owner = 156720172;

@@ -37,11 +37,11 @@ jobs:
       android: ${{ steps.plan.outputs.android }}
       ios: ${{ steps.plan.outputs.ios }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - id: plan
@@ -49,7 +49,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_PLATFORMS: ${{ inputs.platforms }}
         run: node infrastructure/scripts/release-plan.cjs
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-plan
           path: release-plan.json
@@ -63,11 +63,11 @@ jobs:
     timeout-minutes: 20
     environment: release
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - name: Require explicit activation and verified deployment prerequisites
@@ -99,7 +99,7 @@ jobs:
         run: |
           if [ "$ANDROID" = true ]; then node infrastructure/scripts/release-mobile.cjs android; fi
           if [ "$IOS" = true ]; then node infrastructure/scripts/release-mobile.cjs ios; fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: mobile-preflight
@@ -149,11 +149,11 @@ jobs:
     timeout-minutes: 350
     environment: release
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - id: selected
@@ -195,7 +195,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PRIOR_MOBILE_RECEIPT: ${{ runner.temp }}/prior-mobile/mobile-${{ matrix.platform }}.json
         run: node infrastructure/scripts/release-mobile.cjs "$PLATFORM" --execute
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.selected.outputs.enabled == 'true'
         with:
           name: release-result-${{ matrix.platform }}
@@ -209,7 +209,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Collect successful component evidence
@@ -222,7 +222,7 @@ jobs:
           if [ "$ANDROID" = true ]; then gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name release-result-android --dir release-results; fi
           if [ "$IOS" = true ]; then gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name release-result-ios --dir release-results; fi
           node infrastructure/scripts/release-receipt.cjs release-results
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-receipt
           path: release-receipt.json
