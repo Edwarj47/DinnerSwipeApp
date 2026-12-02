@@ -280,11 +280,13 @@ test("macro ounce inputs submit grams while calories remain unchanged", async ()
     fireEvent.changeText(screen.getByLabelText("Calories"), "160");
     fireEvent.changeText(screen.getByLabelText("Protein ounces"), "1");
     fireEvent.changeText(screen.getByLabelText("Fat grams"), "0");
+    fireEvent.changeText(screen.getByLabelText("Sodium (mg)"), "450");
     expect(screen.getByLabelText("Carbs grams")).toBeTruthy();
     expect(screen.getByLabelText("Fiber ounces")).toBeTruthy();
     fireEvent.press(screen.getByLabelText("Add"));
     await screen.findByText("Macro entry added.");
     const entry = JSON.parse(String(request.mock.calls.find(([path, init]) => path.endsWith("/entries") && init?.method === "POST")![1]?.body));
-    expect(entry).toMatchObject({ calories: 160, protein_g: GRAMS_PER_OUNCE, fat_g: 0, carbs_g: null });
+    expect(entry).toMatchObject({ calories: 160, protein_g: GRAMS_PER_OUNCE, fat_g: 0, carbs_g: null, sodium_mg: 450 });
+    expect(screen.getByLabelText("Sodium (mg)").props.value).toBe("");
   } finally { screen.close(); }
 });

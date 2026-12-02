@@ -26,7 +26,7 @@ function definition(base, databaseImage, migrationUrl) {
   // Compose config already escapes existing literals; encode only the new URL.
   migrate.environment.DATABASE_URL = escapeLiterals(migrationUrl);
   migrate.environment.MIGRATION_DATABASE_URL = escapeLiterals(migrationUrl);
-  for (const key of ["NATIVE_APPLE_ENABLED", "NATIVE_GOOGLE_ENABLED", "NATIVE_ALLOW_TEST_PURCHASES", "STRIPE_ENABLED", "FATSECRET_ENABLED", "FATSECRET_REFRESH_ENABLED", "AI_INGESTION_ENABLED", "AI_RECIPE_ENABLED", "NUTRITION_AI_ENABLED", "NUTRITION_VOICE_ENABLED", "MEDIA_CLEANUP_ENABLED"])
+  for (const key of ["NATIVE_APPLE_ENABLED", "NATIVE_GOOGLE_ENABLED", "NATIVE_GOOGLE_NOTIFICATIONS_ENABLED", "NATIVE_ALLOW_TEST_PURCHASES", "STRIPE_ENABLED", "FATSECRET_ENABLED", "FATSECRET_REFRESH_ENABLED", "AI_INGESTION_ENABLED", "AI_RECIPE_ENABLED", "NUTRITION_AI_ENABLED", "NUTRITION_VOICE_ENABLED", "MEDIA_CLEANUP_ENABLED"])
     migrate.environment[key] = "false";
   value.services.migrate = migrate;
   productionResolved(value);

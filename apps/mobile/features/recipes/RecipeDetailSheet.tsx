@@ -154,8 +154,8 @@ export function RecipeDetailSheet({ recipe: originalRecipe, visible, onClose, on
             <Button label={recipe.can_edit ? "Edit recipe" : "Customize recipe"} icon="create-outline" onPress={() => { setStatus(""); setEditing(true); }} />
             {recipe.description ? <Text style={styles.description}>{recipe.description}</Text> : null}
             <View style={styles.stats}>
-              <Stat label="Total" value={`${recipe.total_minutes ?? "?"} min`} />
-              <Stat label="Prep" value={`${recipe.prep_minutes ?? "?"} min`} />
+              {recipe.total_minutes != null ? <Stat label="Total" value={`${recipe.total_minutes} min`} /> : null}
+              {recipe.prep_minutes != null ? <Stat label="Prep" value={`${recipe.prep_minutes} min`} /> : null}
               <Stat label="Serves" value={String(recipe.servings)} />
               <Stat label="Level" value={formatDifficulty(recipe.difficulty)} />
             </View>

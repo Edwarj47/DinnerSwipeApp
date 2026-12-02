@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     account_erasure_enabled: bool = False
     native_apple_enabled: bool = False
     native_google_enabled: bool = False
+    native_google_notifications_enabled: bool = False
     native_token_encryption_key: SecretStr = SecretStr("")
     native_allow_test_purchases: bool = False
     native_apple_environment: Literal["Production", "Sandbox"] = "Production"

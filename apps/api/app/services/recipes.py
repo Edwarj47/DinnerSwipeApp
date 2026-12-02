@@ -288,7 +288,7 @@ def update_recipe(
     recipe.validation_warnings = validation["warnings"]
     recipe.image_status = validation["image_status"]
     if "nutrition" in payload.model_fields_set:
-        save_recipe_nutrition(db, recipe, payload.nutrition or RecipeNutrition())
+        save_recipe_nutrition(db, recipe, payload.nutrition or RecipeNutrition(sodium_mg=None))
     elif calculation and not has_provider(calculation):
         totals, _ = resolve(calculation, scale=1 / payload.servings)
         save_recipe_nutrition(db, recipe, RecipeNutrition.model_validate(totals))
@@ -432,6 +432,9 @@ def save_recipe_nutrition(db: Session, recipe: Recipe, nutrition: RecipeNutritio
         profile = RecipeMacroProfile(recipe_id=recipe.id)
         db.add(profile)
     for field, value in nutrition.model_dump().items():
+        # Preserve sodium when a pre-sodium client sends its five-field form.
+        if field == "sodium_mg" and field not in nutrition.model_fields_set:
+            continue
         setattr(profile, f"{field}_per_serving", value)
     profile.source = "recipe"
     profile.needs_review = False

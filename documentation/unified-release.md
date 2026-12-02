@@ -56,6 +56,12 @@ The installed CLI does not support `--skip-ssh-key`.
 | `DINNER_ANDROID_SUBMIT_READY=true`           | Managed Play service account and internal submission                |
 | `DINNER_IOS_SUBMIT_READY=true`               | Managed App Store Connect submission credentials                    |
 
+Store-submission readiness is required for native builds/submissions, not for an
+OTA update using an already verified compatible binary. OTA still requires the
+protected mobile activation, exact successful CI, unchanged runtime contract,
+production Expo environment and validated channel/binary/source checks. Leave
+submission readiness false if managed upload credentials have not been verified.
+
 Each VPS environment needs `DINNER_RELEASE_ENABLED=reviewed-v2`,
 `DINNER_DEPLOY_HOST`, `DINNER_DEPLOY_PORT`, `DINNER_DEPLOY_USER`, and separate protected
 `DINNER_DEPLOY_KEY` / `DINNER_DEPLOY_KNOWN_HOSTS` secrets. Application/provider

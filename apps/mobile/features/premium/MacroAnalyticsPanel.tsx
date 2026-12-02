@@ -13,6 +13,7 @@ import { todayISO } from "./macroDates";
 import { NutritionAttribution } from "./NutritionAttribution";
 import { NutritionPendingNotice } from "./NutritionPendingNotice";
 import { SummaryPeriod } from "./SummaryPeriod";
+import { SodiumTotal, sodiumText } from "./SodiumTotal";
 
 export function MacroAnalyticsPanel() {
   const styles = useThemedStyles(createStyles);
@@ -50,6 +51,8 @@ export function MacroAnalyticsPanel() {
         <TrendChart title="Calories" buckets={series} field="calories" color={Colors.accent} unit="cal" />
         <TrendChart title="Protein" buckets={series.map(bucket => ({ ...bucket, protein_g: bucket.protein_g === null ? null : convertWeight(bucket.protein_g, "g", units.protein_g)! }))}
           field="protein_g" color={Colors.basil} unit={units.protein_g} />
+        <TrendChart title="Sodium" buckets={series} field="sodium_mg" color={Colors.accent} unit="mg" />
+        <SodiumTotal value={data.totals?.sodium_mg} consumed={data.eaten_meals} missingEntries={data.sodium_unavailable_count} />
         <View style={styles.section}><Text style={styles.heading}>Daily averages</Text><Text style={styles.meta}>Per logged day</Text>
           {(["calories", "protein_g", "carbs_g", "fat_g"] as const).map((field, index) => {
             const target = data.targets?.[(["daily_calories", "daily_protein_g", "daily_carbs_g", "daily_fat_g"] as const)[index]];
@@ -62,6 +65,8 @@ export function MacroAnalyticsPanel() {
                 <Text style={styles.meta}>Daily target: {targetText}</Text></> : <Text style={styles.meta}>No target set</Text>}
             </View>;
           })}
+          {data.averages.sodium_mg != null && !data.sodium_unavailable_count ? <Text style={styles.meta}>Sodium / logged day: {sodiumText(data.averages.sodium_mg)}</Text> : null}
+          {data.targets?.daily_sodium_mg != null ? <Text style={styles.meta}>Daily sodium limit: {sodiumText(data.targets.daily_sodium_mg)}</Text> : null}
         </View>
       </>}
       {data.temporary_nutrition ? <NutritionAttribution /> : null}
@@ -70,22 +75,23 @@ export function MacroAnalyticsPanel() {
 }
 
 function TrendChart({ title, buckets, field, color, unit }: {
-  title: string; buckets: TrendBucket[]; field: "calories" | "protein_g"; color: string; unit: string;
+  title: string; buckets: TrendBucket[]; field: "calories" | "protein_g" | "sodium_mg"; color: string; unit: string;
 }) {
   const styles = useThemedStyles(createStyles);
+  const Colors = useThemeColors();
   const [picked, setPicked] = useState<number | null>(null);
   const first = buckets[0]?.start, last = buckets[buckets.length - 1]?.end;
   useEffect(() => setPicked(null), [buckets.length, first, last]);
   const selected = picked === null ? null : buckets[picked];
   const maximum = Math.max(1, ...buckets.map(bucket => bucket[field] ?? 0));
   const grouped = buckets.some(bucket => bucket.days > 1);
-  const format = (value: number | null) => value === null ? "Pending" : `${Math.round(value * 100) / 100} ${unit}`;
+  const format = (value: number | null) => value === null ? field === "sodium_mg" ? "Incomplete" : "Pending" : `${Math.round(value * 100) / 100} ${unit}`;
   return <View style={styles.section}>
     <View style={styles.row}><Text style={styles.heading}>{title}</Text><Text style={styles.meta}>{grouped ? "Daily averages by period" : "Daily totals"}</Text></View>
     <View style={styles.chart} testID={`analytics-chart-${field}`}>
       {buckets.map((bucket, index) => <Pressable key={bucket.start} accessibilityRole="button" accessibilityLabel={`${title}, ${bucket.start}${bucket.end !== bucket.start ? ` to ${bucket.end}` : ""}: ${format(bucket[field])}`}
         accessibilityState={{ selected: index === picked }} style={styles.column} onPress={() => setPicked(index)}>
-        <View style={[styles.bar, { height: bucket[field] === null ? 2 : Math.max(2, (bucket[field] ?? 0) / maximum * 132), backgroundColor: color, opacity: picked === null || picked === index ? 1 : 0.4 }]} />
+        <View style={[styles.bar, { height: bucket[field] === null ? 2 : Math.max(2, (bucket[field] ?? 0) / maximum * 132), backgroundColor: bucket[field] === null ? Colors.muted : color, opacity: picked === null || picked === index ? 1 : 0.4 }]} />
       </Pressable>)}
     </View>
     <View style={styles.row}><Text style={styles.meta}>{shortDate(buckets[0]?.start)}</Text><Text style={styles.meta}>{shortDate(buckets[buckets.length - 1]?.end)}</Text></View>

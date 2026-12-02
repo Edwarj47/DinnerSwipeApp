@@ -93,6 +93,13 @@ function chooseBuild(builds, context, readContract, isAncestor) {
   return { mode: "native", build: null };
 }
 
+function requireSubmissionReadiness(mode, platform, env) {
+  if (!["ota", "native", "embedded"].includes(mode) || !["android", "ios"].includes(platform))
+    throw Error("Unknown mobile publication mode");
+  if (mode !== "ota" && env[`DINNER_${platform.toUpperCase()}_SUBMIT_READY`] !== "true")
+    throw Error("Verify protected store-submission credentials before building or submitting a native binary");
+}
+
 function verifySubmission(submission, platform, buildId) {
   if (
     !UUID.test(submission.id || "") ||
@@ -263,12 +270,9 @@ async function main() {
     !SHA.test(process.env.GITHUB_SHA || "")
   )
     throw Error("Authenticated, exact main source is required");
-  if (
-    process.env.DINNER_MOBILE_RELEASE_ENABLED !== "testing-v1" ||
-    process.env[`DINNER_${platform.toUpperCase()}_SUBMIT_READY`] !== "true"
-  )
+  if (process.env.DINNER_MOBILE_RELEASE_ENABLED !== "testing-v1")
     throw Error(
-      "Activate the protected mobile release environment and verify store credentials first",
+      "Activate the protected mobile release environment first",
     );
   const config = validateConfig(root),
     contract = verify(root),
@@ -354,6 +358,7 @@ async function main() {
     builds.unshift(existing);
   }
   const selected = chooseBuild(builds, context, readContract, ancestor);
+  requireSubmissionReadiness(selected.mode, platform, process.env);
   if (selected.mode === "native" && process.env.ALLOW_NATIVE_BUILDS !== "true")
     throw Error(
       `${platform} needs a new store binary. Review the plan, then explicitly allow native builds; no Expo build was consumed.`,
@@ -553,6 +558,7 @@ module.exports = {
   testingProfile,
   compatible,
   chooseBuild,
+  requireSubmissionReadiness,
   verifySubmission,
   channel,
   verifiedUpdate,

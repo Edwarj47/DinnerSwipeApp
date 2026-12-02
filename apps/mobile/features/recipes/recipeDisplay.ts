@@ -1,4 +1,13 @@
 import { normalizeRecipeCategory } from "@/services/mealCategories";
+import { Recipe } from "@/services/types";
+
+export function recipeCardMetadata(recipe: Pick<Recipe, "total_minutes" | "prep_minutes" | "difficulty" | "meal_type">) {
+  return [
+    recipe.total_minutes != null ? `${recipe.total_minutes} min` : null,
+    recipe.prep_minutes != null ? `prep ${recipe.prep_minutes} min` : null,
+    formatDifficulty(recipe.difficulty), formatMealType(recipe.meal_type)
+  ].filter(value => value != null).join(" • ");
+}
 
 export function formatSourceType(value: string | null | undefined) {
   switch ((value ?? "").toLowerCase()) {

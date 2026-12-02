@@ -37,7 +37,7 @@ export type RecipePayload = {
   total_minutes?: number | null;
   ingredients: { original_text: string }[];
   instructions: { text: string }[];
-  nutrition?: { calories?: number | null; protein_g?: number | null; carbs_g?: number | null; fat_g?: number | null; fiber_g?: number | null } | null;
+  nutrition?: { calories?: number | null; protein_g?: number | null; carbs_g?: number | null; fat_g?: number | null; fiber_g?: number | null; sodium_mg?: number | null } | null;
 };
 
 export type WorkoutPayload = {

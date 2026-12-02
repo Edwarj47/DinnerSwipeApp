@@ -37,6 +37,7 @@ test("production rendering keeps mounts/settings, removes builds, and isolates o
   assert.equal(rendered.services.migrate.environment.DATABASE_URL, owner);
   assert.deepEqual(rendered.services.migrate.profiles, ["bootstrap"]);
   assert.equal(rendered.services.migrate.environment.NATIVE_GOOGLE_ENABLED, "false");
+  assert.equal(rendered.services.migrate.environment.NATIVE_GOOGLE_NOTIFICATIONS_ENABLED, "false");
   assert.equal(rendered.services["dinner-swipe-api"].environment.SECRET_FIXTURE, "literal-$${NOT_AN_ENVIRONMENT_VARIABLE}-$$-text");
 });
 test("production validation rejects foreign databases, mounts, ports and weaker runtime security", () => {

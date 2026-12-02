@@ -372,7 +372,7 @@ function makeOfflineEdit(path: string, init: RequestInit, data: Awaited<ReturnTy
   if (path === "/api/v1/macros/entries" && method === "POST" && !values.weekly_plan_slot_id) {
     if (!values.meal_date) throw new Error("Choose a date for this entry.");
     readOffline(data, `/api/v1/macros/entries?start_date=${values.meal_date}&end_date=${values.meal_date}`);
-    return { operation_id, kind: "macro_create", values: { calories: null, protein_g: null, carbs_g: null, fat_g: null, fiber_g: null, ...values }, label: String(values.entry_name ?? "Macro entry") };
+    return { operation_id, kind: "macro_create", values: { calories: null, protein_g: null, carbs_g: null, fat_g: null, fiber_g: null, sodium_mg: null, ...values }, label: String(values.entry_name ?? "Macro entry") };
   }
   if (/^\/api\/v1\/macros\/entries\/[^/]+$/.test(path) && (method === "PUT" || method === "DELETE")) {
     const target_id = path.split("/").pop()!;

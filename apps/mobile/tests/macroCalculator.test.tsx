@@ -210,7 +210,7 @@ test("changing the date after a failed save uses a new idempotency key", async (
 });
 
 test("portion math preserves zeros, unknown nutrients and expired provider views", () => {
-  expect(calculationTotal([row])).toEqual({ calories: 148, protein_g: 12.58, carbs_g: .76, fat_g: 9.94, fiber_g: 0 });
+  expect(calculationTotal([row])).toEqual({ calories: 148, protein_g: 12.58, carbs_g: .76, fat_g: 9.94, fiber_g: 0, sodium_mg: null });
   expect(calculationTotal([row, { ...row, values: { ...values, protein_g: null } }]).protein_g).toBeNull();
   expect(calculationTotal([{ ...row, expires: 10 }], 10).calories).toBeNull();
   expect(servingNutrition({ calories: "0", protein: "not readable" })).toMatchObject({ calories: 0, protein_g: null, fiber_g: null });

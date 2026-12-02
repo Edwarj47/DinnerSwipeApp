@@ -34,7 +34,7 @@ export function objects(value: unknown): Record<string, unknown>[] {
 }
 
 export function servingNutrition(serving: Record<string, unknown>): RecipeNutrition {
-  const mapping = { calories: "calories", protein_g: "protein", carbs_g: "carbohydrate", fat_g: "fat", fiber_g: "fiber" };
+  const mapping = { calories: "calories", protein_g: "protein", carbs_g: "carbohydrate", fat_g: "fat", fiber_g: "fiber", sodium_mg: "sodium" };
   return Object.fromEntries(NUTRIENTS.map(([field]) => {
     const raw = serving[mapping[field]];
     const value = raw == null || raw === "" ? NaN : Number(raw);

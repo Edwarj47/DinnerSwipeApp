@@ -26,7 +26,7 @@ const recipe: Recipe = {
   ingredients: [{ original_text: "2 carrots", normalized_name: "carrot", quantity: 2, unit: null, preparation_note: "chopped", section: "Soup", is_optional: false, sort_order: 0 }],
   instructions: [{ text: "Simmer the carrots.", step_number: 1, timer_minutes: 10, section: "Soup" }],
   tags: ["vegetarian"], can_edit: true, is_favorite: false, is_hidden: false,
-  nutrition: { calories: 100, protein_g: 4, carbs_g: 12, fat_g: 2, fiber_g: 3 }
+  nutrition: { calories: 100, protein_g: 4, carbs_g: 12, fat_g: 2, fiber_g: 3, sodium_mg: 180 }
 };
 function mount(element: React.ReactElement, preferences: Record<string, unknown> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } } });
@@ -36,6 +36,19 @@ function mount(element: React.ReactElement, preferences: Record<string, unknown>
 }
 beforeEach(() => request.mockReset().mockResolvedValue({}));
 afterEach(() => jest.useRealTimers());
+
+test.each([[null, null], [0, null], [null, 5]])("recipe details omit unknown times but keep known values (%s, %s)", (total, prep) => {
+  const screen = mount(<RecipeDetailSheet recipe={{ ...recipe, total_minutes: total, prep_minutes: prep }} visible onClose={jest.fn()} />);
+  try {
+    expect(screen.queryByText(/\?\s*min/i)).toBeNull();
+    expect(Boolean(screen.queryByText("Total"))).toBe(total != null);
+    expect(Boolean(screen.queryByText("Prep"))).toBe(prep != null);
+    if (total != null) expect(screen.getByText(`${total} min`)).toBeTruthy();
+    if (prep != null) expect(screen.getByText(`${prep} min`)).toBeTruthy();
+    expect(screen.getByText("Serves")).toBeTruthy();
+    expect(screen.getByText("Level")).toBeTruthy();
+  } finally { screen.close(); }
+});
 
 test("Plan it shows saving, then success for five seconds; failed actions show an error", async () => {
   jest.useFakeTimers();

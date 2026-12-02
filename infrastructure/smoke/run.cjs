@@ -210,6 +210,9 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
       const requiredWarning = page.getByText("Enter a name and use 1-30 servings.", { exact: true });
       const recipeName = page.getByLabel("Recipe name", { exact: true });
       const servings = page.getByLabel("Servings", { exact: true });
+      const sodium = page.getByLabel("Sodium (mg)", { exact: true });
+      await sodium.fill("180");
+      assert.equal(await sodium.inputValue(), "180", "Manual nutrition must expose sodium in milligrams");
       await recipeName.focus();
       await recipeName.press("Tab");
       assert.equal(await requiredWarning.count(), 0, "Pristine and blurred fields must not show submission errors");

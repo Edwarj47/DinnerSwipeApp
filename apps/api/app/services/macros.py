@@ -45,7 +45,7 @@ def get_or_create_targets(db: Session, user: User) -> MacroProfileTarget:
 def update_targets(db: Session, user: User, payload: MacroTargetIn) -> MacroProfileTarget:
     require_premium(db, user)
     target = get_or_create_targets(db, user)
-    for key, value in payload.model_dump().items():
+    for key, value in payload.model_dump(exclude_unset=True).items():
         setattr(target, key, value)
     db.commit()
     db.refresh(target)
@@ -60,6 +60,7 @@ def serialize_targets(target: MacroProfileTarget | None) -> dict[str, Any]:
             "daily_protein_g": None,
             "daily_carbs_g": None,
             "daily_fat_g": None,
+            "daily_sodium_mg": None,
             "goal": None,
         }
     return {
@@ -68,6 +69,7 @@ def serialize_targets(target: MacroProfileTarget | None) -> dict[str, Any]:
         "daily_protein_g": target.daily_protein_g,
         "daily_carbs_g": target.daily_carbs_g,
         "daily_fat_g": target.daily_fat_g,
+        "daily_sodium_mg": target.daily_sodium_mg,
         "goal": target.goal,
     }
 
@@ -111,6 +113,7 @@ def create_confirmation(
             "carbs_g": 0,
             "fat_g": 0,
             "fiber_g": 0,
+            "sodium_mg": 0,
         }
         macro_source = "skipped"
     _validate_totals(macros)
@@ -128,6 +131,7 @@ def create_confirmation(
         carbs_g=macros["carbs_g"],
         fat_g=macros["fat_g"],
         fiber_g=macros["fiber_g"],
+        sodium_mg=macros["sodium_mg"],
         macro_source=macro_source,
         notes=payload.notes,
     )
@@ -189,7 +193,7 @@ def update_macro_entry(
     if "servings_consumed" in updates and updates["servings_consumed"] is not None:
         row.servings_consumed = updates["servings_consumed"]
 
-    macro_fields = ("calories", "protein_g", "carbs_g", "fat_g", "fiber_g")
+    macro_fields = tuple(RecipeNutrition.model_fields)
     if row.status == "skipped":
         for field in macro_fields:
             setattr(row, field, 0)
@@ -257,13 +261,7 @@ def macro_summary(
         raise HTTPException(422, "Choose a later end date") from error
     target = db.scalar(select(MacroProfileTarget).where(MacroProfileTarget.user_id == user.id))
     rows = _rows_for_window(db, user, start_date, end_date) if active else []
-    totals = {
-        "calories": _sum_macro(rows, "calories"),
-        "protein_g": _sum_macro(rows, "protein_g"),
-        "carbs_g": _sum_macro(rows, "carbs_g"),
-        "fat_g": _sum_macro(rows, "fat_g"),
-        "fiber_g": _sum_macro(rows, "fiber_g"),
-    }
+    totals = _macro_totals(rows)
     return {
         "days": bounded_days,
         "start_date": start_date,
@@ -271,6 +269,7 @@ def macro_summary(
         "active": active,
         "targets": serialize_targets(target),
         "totals": totals,
+        "sodium_unavailable_count": _sodium_unavailable_count(rows),
         "temporary_nutrition": any(getattr(row, "_temporary_nutrition", False) for row in rows),
         "nutrition_unavailable_count": sum(
             bool(getattr(row, "_nutrition_unavailable", False)) for row in rows
@@ -323,6 +322,7 @@ def macro_analytics(
             bool(getattr(row, "_nutrition_unavailable", False)) for row in rows
         ),
         "averages": averages,
+        "sodium_unavailable_count": _sodium_unavailable_count(rows),
         "targets": serialize_targets(target),
         "days_logged": days_logged,
         "eaten_meals": sum(1 for row in rows if row.status == "ate"),
@@ -407,6 +407,7 @@ def _confirmation_macros(
         "carbs_g": payload.carbs_g,
         "fat_g": payload.fat_g,
         "fiber_g": payload.fiber_g,
+        "sodium_mg": payload.sodium_mg,
     }
     if not recipe:
         return manual, "manual" if any(
@@ -431,6 +432,7 @@ def _confirmation_macros(
         "carbs_g": _scaled(profile.carbs_g_per_serving, scale),
         "fat_g": _scaled(profile.fat_g_per_serving, scale),
         "fiber_g": _scaled(profile.fiber_g_per_serving, scale),
+        "sodium_mg": _scaled(profile.sodium_mg_per_serving, scale),
     }
     supplied = payload.model_fields_set.intersection(manual)
     return calculated | {
@@ -464,7 +466,7 @@ def _sum_macro(rows: Sequence[MealMacroConfirmation], attr: str) -> float:
 def _macro_value(row: MealMacroConfirmation, attr: str) -> float | None:
     values = row._calculator_values
     return (
-        values[attr]
+        values.get(attr)
         if values is not None
         else float(value)
         if (value := getattr(row, attr)) is not None
@@ -497,13 +499,11 @@ def _hydrate_entry(db: Session, row: MealMacroConfirmation, deadline: float | No
 
 
 def _macro_totals(rows: Sequence[MealMacroConfirmation]) -> dict[str, float]:
-    return {
-        "calories": _sum_macro(rows, "calories"),
-        "protein_g": _sum_macro(rows, "protein_g"),
-        "carbs_g": _sum_macro(rows, "carbs_g"),
-        "fat_g": _sum_macro(rows, "fat_g"),
-        "fiber_g": _sum_macro(rows, "fiber_g"),
-    }
+    return {field: _sum_macro(rows, field) for field in RecipeNutrition.model_fields}
+
+
+def _sodium_unavailable_count(rows: Sequence[MealMacroConfirmation]) -> int:
+    return sum(row.status == "ate" and _macro_value(row, "sodium_mg") is None for row in rows)
 
 
 def _rows_for_window(
@@ -582,6 +582,7 @@ def _daily_totals(
                 "eaten_meals": sum(1 for row in day_rows if row.status == "ate"),
                 "skipped_meals": sum(1 for row in day_rows if row.status == "skipped"),
                 "entry_count": len(day_rows),
+                "sodium_unavailable_count": _sodium_unavailable_count(day_rows),
                 "nutrition_unavailable_count": sum(
                     bool(getattr(row, "_nutrition_unavailable", False)) for row in day_rows
                 ),

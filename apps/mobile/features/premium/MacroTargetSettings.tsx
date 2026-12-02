@@ -13,19 +13,19 @@ import { MacroTarget } from "@/services/types";
 export function MacroTargetSettings() {
   const client = useQueryClient();
   const units = useMeasurementUnits();
-  const [values, setValues] = useState({ calories: "", protein: "", carbs: "", fat: "", goal: "" });
+  const [values, setValues] = useState({ calories: "", protein: "", carbs: "", fat: "", sodium: "", goal: "" });
   const [status, setStatus] = useTransientMessage();
   const [error, setError] = useState("");
   const targets = useQuery({ queryKey: ["macro-targets"],
     queryFn: () => apiFetch<MacroTarget>("/api/v1/macros/targets"), retry: false });
   useEffect(() => {
     if (targets.data) setValues({ calories: input(targets.data.daily_calories), protein: input(targets.data.daily_protein_g),
-      carbs: input(targets.data.daily_carbs_g), fat: input(targets.data.daily_fat_g), goal: targets.data.goal ?? "" });
+      carbs: input(targets.data.daily_carbs_g), fat: input(targets.data.daily_fat_g), sodium: input(targets.data.daily_sodium_mg), goal: targets.data.goal ?? "" });
   }, [targets.data]);
   const save = useMutation({
     mutationFn: () => apiFetch<MacroTarget>("/api/v1/macros/targets", { method: "PUT", body: JSON.stringify({
       daily_calories: number(values.calories), daily_protein_g: number(values.protein),
-      daily_carbs_g: number(values.carbs), daily_fat_g: number(values.fat), goal: values.goal.trim() || null
+      daily_carbs_g: number(values.carbs), daily_fat_g: number(values.fat), daily_sodium_mg: number(values.sodium), goal: values.goal.trim() || null
     }) }),
     onMutate: () => { setError(""); setStatus(""); },
     onSuccess: async data => {
@@ -43,6 +43,7 @@ export function MacroTargetSettings() {
       {([ ["protein", "protein_g", "Protein"], ["carbs", "carbs_g", "Carbs"], ["fat", "fat_g", "Fat"] ] as const).map(([field, nutrient, label]) =>
         <View key={field} style={styles.field}><Text style={styles.label}>{label} ({units[nutrient]})</Text><WeightTextInput accessibilityLabel={`Daily ${field} target`} grams={values[field]} onChangeGrams={value => change(field, value)} unit={units[nutrient]} placeholder="Not set" style={styles.input} /></View>)}
     </View>
+    <Text style={styles.label}>Daily sodium limit (mg)</Text><TextInput accessibilityLabel="Daily sodium limit (mg)" value={values.sodium} onChangeText={value => change("sodium", value)} keyboardType="decimal-pad" placeholder="Not set" style={styles.input} />
     <Text style={styles.label}>Goal</Text><TextInput accessibilityLabel="Macro goal" value={values.goal} maxLength={80} onChangeText={value => change("goal", value)} placeholder="Goal" style={styles.input} />
     <Button label="Save targets" icon="save" variant="primary" disabled={!targets.data || save.isPending} onPress={() => save.mutate()} />
     {status ? <Text accessibilityLiveRegion="polite" style={styles.status}>{status}</Text> : null}

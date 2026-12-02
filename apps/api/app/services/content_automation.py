@@ -730,7 +730,8 @@ def _export_payload(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
         if isinstance(tags, list):
             result["tags"] = [tag for tag in tags if isinstance(tag, str)]
         result["nutrition"] = fields(
-            payload.get("nutrition"), ("calories", "protein_g", "carbs_g", "fat_g", "fiber_g")
+            payload.get("nutrition"),
+            ("calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "sodium_mg"),
         )
         children = {
             "ingredients": (

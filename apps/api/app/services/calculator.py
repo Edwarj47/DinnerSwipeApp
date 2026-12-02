@@ -27,7 +27,20 @@ PROVIDER_FIELDS = {
     "carbs_g": "carbohydrate",
     "fat_g": "fat",
     "fiber_g": "fiber",
+    "sodium_mg": "sodium",
 }
+
+
+def request_fingerprint(payload: CalculatorSave) -> str:
+    # Unknown sodium must not change the identity of a pre-sodium retry.
+    excluded = {
+        "items": {
+            index: {"nutrition": {"sodium_mg"}}
+            for index, item in enumerate(payload.items)
+            if item.nutrition is not None and item.nutrition.sodium_mg is None
+        }
+    }
+    return sha256(payload.model_dump_json(exclude=excluded).encode()).hexdigest()
 
 
 def has_provider(calculation: NutritionCalculation) -> bool:
@@ -113,7 +126,7 @@ def resolve_items(
 
 def save_calculation(db: Session, user: User, payload: CalculatorSave) -> NutritionCalculation:
     require_premium(db, user)
-    fingerprint = sha256(payload.model_dump_json().encode()).hexdigest()
+    fingerprint = request_fingerprint(payload)
     existing = db.scalar(
         select(NutritionCalculation).where(
             NutritionCalculation.request_id == str(payload.request_id)
@@ -239,7 +252,7 @@ def update_calculation(
 ) -> NutritionCalculation:
     require_premium(db, user)
     if calculation.request_id == str(payload.request_id):
-        if calculation.request_hash != sha256(payload.model_dump_json().encode()).hexdigest():
+        if calculation.request_hash != request_fingerprint(payload):
             raise HTTPException(409, "Calculation request already used.")
         return calculation
     if payload.destination != ("recipe" if calculation.recipe_id else "entry"):
@@ -312,7 +325,7 @@ def update_calculation(
             setattr(entry, field, 0 if entry.status == "skipped" else (manual or {}).get(field))
         entry._calculator_checked = False
     calculation.request_id = str(payload.request_id)
-    calculation.request_hash = sha256(payload.model_dump_json().encode()).hexdigest()
+    calculation.request_hash = request_fingerprint(payload)
     record_items_used(db, calculation)
     try:
         db.commit()

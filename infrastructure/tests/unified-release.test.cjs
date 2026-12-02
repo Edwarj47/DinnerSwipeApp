@@ -10,6 +10,7 @@ const { receipt } = require("../scripts/release-receipt.cjs");
 const {
   compatible,
   chooseBuild,
+  requireSubmissionReadiness,
   testingProfile,
   verifySubmission,
   verifiedUpdate,
@@ -50,6 +51,17 @@ const build = {
 };
 const read = () => ({ version: "0.3.1", hash }),
   ancestor = () => true;
+test("OTA needs no store-upload credentials, but native publications retain the store gate", () => {
+  for (const platform of ["android", "ios"]) {
+    assert.doesNotThrow(() => requireSubmissionReadiness("ota", platform, {}));
+    for (const mode of ["native", "embedded"]) {
+      assert.throws(() => requireSubmissionReadiness(mode, platform, {}), /store-submission/);
+      assert.doesNotThrow(() => requireSubmissionReadiness(mode, platform, { [`DINNER_${platform.toUpperCase()}_SUBMIT_READY`]: "true" }));
+    }
+  }
+  assert.throws(() => requireSubmissionReadiness("unknown", "android", {}));
+  assert.throws(() => requireSubmissionReadiness("ota", "unknown", {}));
+});
 test("GitHub setup is repeatable without removing existing review or wait protection", () => {
   const owner = 156720172;
   const settings = { protection_rules: [{ type: "required_reviewers", prevent_self_review: true, reviewers: [{ type: "User", reviewer: { id: owner } }] }, { type: "wait_timer", wait_timer: 10 }] };

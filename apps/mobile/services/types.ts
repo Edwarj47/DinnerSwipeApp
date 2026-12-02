@@ -24,6 +24,7 @@ export type RecipeNutrition = {
   carbs_g: number | null;
   fat_g: number | null;
   fiber_g: number | null;
+  sodium_mg?: number | null;
 };
 
 export type CouponResult = { message: string; subscription?: PremiumStatus | null; checkout_url?: string | null };
@@ -199,6 +200,7 @@ export type MacroTarget = {
   daily_protein_g?: number | null;
   daily_carbs_g?: number | null;
   daily_fat_g?: number | null;
+  daily_sodium_mg?: number | null;
   goal?: string | null;
 };
 
@@ -221,6 +223,7 @@ export type MacroConfirmation = {
   carbs_g?: number | null;
   fat_g?: number | null;
   fiber_g?: number | null;
+  sodium_mg?: number | null;
   macro_source: string;
   notes?: string | null;
   created_at: string;
@@ -229,12 +232,13 @@ export type MacroConfirmation = {
 export type MacroSummary = {
   temporary_nutrition?: boolean;
   nutrition_unavailable_count?: number;
+  sodium_unavailable_count?: number;
   days: number;
   start_date: string;
   end_date: string;
   active: boolean;
   targets: MacroTarget;
-  totals: Record<"calories" | "protein_g" | "carbs_g" | "fat_g" | "fiber_g", number>;
+  totals: Record<"calories" | "protein_g" | "carbs_g" | "fat_g" | "fiber_g", number> & { sodium_mg?: number };
   eaten_meals: number;
   skipped_meals: number;
   unmatched_meals: number;
@@ -243,12 +247,14 @@ export type MacroSummary = {
 
 export type MacroDayTotal = {
   nutrition_unavailable_count?: number;
+  sodium_unavailable_count?: number;
   meal_date: string;
   calories: number;
   protein_g: number;
   carbs_g: number;
   fat_g: number;
   fiber_g: number;
+  sodium_mg?: number;
   eaten_meals: number;
   skipped_meals: number;
   entry_count: number;
@@ -257,11 +263,12 @@ export type MacroDayTotal = {
 export type MacroAnalytics = {
   temporary_nutrition?: boolean;
   nutrition_unavailable_count?: number;
+  sodium_unavailable_count?: number;
   days: number;
   start_date: string;
   end_date: string;
-  totals: Record<"calories" | "protein_g" | "carbs_g" | "fat_g" | "fiber_g", number>;
-  averages: Record<"calories" | "protein_g" | "carbs_g" | "fat_g" | "fiber_g", number>;
+  totals: Record<"calories" | "protein_g" | "carbs_g" | "fat_g" | "fiber_g", number> & { sodium_mg?: number };
+  averages: Record<"calories" | "protein_g" | "carbs_g" | "fat_g" | "fiber_g", number> & { sodium_mg?: number };
   targets: MacroTarget;
   days_logged: number;
   eaten_meals: number;

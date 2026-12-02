@@ -529,6 +529,7 @@ def export_account(db: DbDep, current_user: CurrentUser, response: Response) -> 
                 "carbs_g": entry.carbs_g,
                 "fat_g": entry.fat_g,
                 "fiber_g": entry.fiber_g,
+                "sodium_mg": entry.sodium_mg,
                 "macro_source": entry.macro_source,
                 "notes": entry.notes,
                 "created_at": entry.created_at.isoformat(),

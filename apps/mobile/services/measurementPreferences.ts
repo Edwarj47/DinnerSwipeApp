@@ -3,7 +3,7 @@ import { apiFetch } from "./api";
 import { RecipeNutrition, UserProfile } from "./types";
 import { WeightUnit } from "./weightUnits";
 
-export type NutrientWeight = Exclude<keyof RecipeNutrition, "calories">;
+export type NutrientWeight = Exclude<keyof RecipeNutrition, "calories" | "sodium_mg">;
 export type Measurement = NutrientWeight | "ingredient_weight";
 export const MEASUREMENTS: { key: Measurement; label: string; preference: string }[] = [
   { key: "protein_g", label: "Protein", preference: "protein_unit" },

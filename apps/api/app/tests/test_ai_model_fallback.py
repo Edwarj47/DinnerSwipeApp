@@ -182,7 +182,10 @@ def test_chain_deduplicated_bounded_and_can_be_disabled(monkeypatch: pytest.Monk
 
 
 def test_label_nutrition_is_in_strict_schema_and_preserved(monkeypatch: pytest.MonkeyPatch) -> None:
-    nutrition = {"calories": 160, "protein_g": 30, "carbs_g": 4, "fat_g": 3, "fiber_g": 2}
+    nutrition = {
+        "calories": 160, "protein_g": 30, "carbs_g": 4,
+        "fat_g": 3, "fiber_g": 2, "sodium_mg": 180,
+    }
     calls = install_transport(
         monkeypatch, [completed(DRAFT | {"nutrition": nutrition, "nutrition_basis": "serving"})]
     )

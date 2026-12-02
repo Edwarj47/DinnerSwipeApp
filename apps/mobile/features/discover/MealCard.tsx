@@ -15,7 +15,7 @@ import Animated, {
 
 import { shadow, useThemedStyles, ThemeColors } from "@/components/theme";
 import { PhotoCredit } from "@/components/PhotoCredit";
-import { formatDifficulty, formatMealType, formatSourceType } from "@/features/recipes/recipeDisplay";
+import { formatSourceType, recipeCardMetadata } from "@/features/recipes/recipeDisplay";
 import { Recipe } from "@/services/types";
 import { MealAction, swipeActionForOffset } from "./mealSwipe";
 
@@ -123,7 +123,7 @@ export const MealCard = forwardRef<MealCardHandle, Props>(function MealCard({ re
               <Text style={styles.favorite}>{recipe.is_favorite ? "Favorite" : recipe.source_type === "manual" && recipe.can_edit === false ? "Shared recipe" : formatSourceType(recipe.source_type)}</Text>
             </View>
             <Text style={styles.meta}>
-              {recipe.total_minutes ?? "?"} min • prep {recipe.prep_minutes ?? "?"} • {formatDifficulty(recipe.difficulty)} • {formatMealType(recipe.meal_type)}
+              {recipeCardMetadata(recipe)}
             </Text>
             <Text style={styles.meta}>Serves {recipe.servings}</Text>
             <Text numberOfLines={2} style={styles.ingredients}>

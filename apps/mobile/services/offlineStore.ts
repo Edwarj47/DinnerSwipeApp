@@ -192,7 +192,7 @@ export function macroAfter(edit: OfflineEdit): MacroConfirmation | undefined {
   const row = { ...(edit.before ?? { id: edit.operation_id, recipe_id: null, weekly_plan_slot_id: null,
     servings_consumed: 1, status: "ate", created_at: new Date().toISOString(), macro_source: "manual" }), ...edit.values,
     revision: `pending:${edit.operation_id}` } as MacroConfirmation;
-  const nutrients = ["calories", "protein_g", "carbs_g", "fat_g", "fiber_g"] as const;
+  const nutrients = ["calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "sodium_mg"] as const;
   for (const field of nutrients) {
     if (row.status === "skipped") row[field] = 0;
     else if (!(field in edit.values) && edit.before && row.servings_consumed !== edit.before.servings_consumed) {

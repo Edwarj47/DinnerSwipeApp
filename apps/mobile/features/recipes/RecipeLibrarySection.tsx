@@ -50,7 +50,8 @@ export function RecipeLibrarySection({ collection, q, onOpen, onActions }: {
         <Pressable accessibilityRole="button" accessibilityLabel={`Open ${recipe.name}`} style={styles.open} onPress={() => onOpen(recipe)}
           onLongPress={libraryActions ? () => onActions(recipe) : undefined} delayLongPress={420}>
           <RecipePhoto photoUrl={recipe.photo_url} accessibilityLabel={`${recipe.name} photo`} style={styles.photo} />
-          <View style={styles.body}><Text style={styles.name}>{recipe.name}</Text><Text style={styles.meta}>{recipe.total_minutes ?? "?"} min</Text></View>
+          <View style={styles.body}><Text style={styles.name}>{recipe.name}</Text>
+            {recipe.total_minutes != null ? <Text style={styles.meta}>{recipe.total_minutes} min</Text> : null}</View>
         </Pressable>
         {libraryActions ? <View style={styles.actions}>
           {collection === "favorites" ? <Button label="" icon="heart-dislike-outline" variant="quiet-danger" accessibilityLabel={`Remove ${recipe.name} from favorites`}

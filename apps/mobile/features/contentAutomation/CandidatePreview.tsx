@@ -45,7 +45,7 @@ function RecipePreview({ payload }: { payload: RecipePayload }) {
     <View style={styles.divider}>
       <Text style={styles.label}>Nutrition per serving</Text>
       {nutrition ? <View style={styles.wrap}>{([
-        ["Calories", nutrition.calories, "kcal"], ["Protein", nutrition.protein_g, "g"], ["Carbs", nutrition.carbs_g, "g"], ["Fat", nutrition.fat_g, "g"], ["Fiber", nutrition.fiber_g, "g"]
+        ["Calories", nutrition.calories, "kcal"], ["Protein", nutrition.protein_g, "g"], ["Carbs", nutrition.carbs_g, "g"], ["Fat", nutrition.fat_g, "g"], ["Fiber", nutrition.fiber_g, "g"], ["Sodium", nutrition.sodium_mg, "mg"]
       ] as const).map(([label, value, unit]) => <Text key={label} style={styles.meta}>{label}: {value == null ? "Not provided" : `${value} ${unit}`}</Text>)}</View>
         : <Text style={styles.meta}>Not provided</Text>}
     </View>

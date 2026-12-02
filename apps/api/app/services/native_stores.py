@@ -44,6 +44,16 @@ def token_cipher() -> Fernet:
         raise HTTPException(503, "Native billing storage is not configured.") from exc
 
 
+def _google_settings_present() -> bool:
+    return bool(
+        settings.native_google_product_id
+        and settings.native_google_base_plan_id
+        and Path(settings.native_google_credentials_path).is_file()
+        and settings.native_google_push_audience
+        and settings.native_google_push_email
+    )
+
+
 def configured(provider: str) -> bool:
     try:
         token_cipher()
@@ -66,14 +76,7 @@ def configured(provider: str) -> bool:
                 )
             )
         if provider == "google":
-            return bool(
-                settings.native_google_enabled
-                and settings.native_google_product_id
-                and settings.native_google_base_plan_id
-                and Path(settings.native_google_credentials_path).is_file()
-                and settings.native_google_push_audience
-                and settings.native_google_push_email
-            )
+            return settings.native_google_enabled and _google_settings_present()
     except (OSError, HTTPException):
         return False
     return False
@@ -267,7 +270,14 @@ def fetch_store(provider: str, reference: str) -> StoreSnapshot:
 
 
 def verify_google_push(authorization: str | None) -> None:
-    require_configured("google")
+    if not configured("google"):
+        try:
+            token_cipher()
+            ready = settings.native_google_notifications_enabled and _google_settings_present()
+        except (OSError, HTTPException):
+            ready = False
+        if not ready:
+            raise HTTPException(503, "Google subscription notifications are not configured.")
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Missing notification authentication.")
     try:

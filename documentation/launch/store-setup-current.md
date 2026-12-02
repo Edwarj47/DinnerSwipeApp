@@ -1,6 +1,6 @@
 # Store Subscription Setup
 
-Current setup checklist, November 29, 2026. Native purchase, restore and server
+Current setup checklist, December 1, 2026. Native purchase, restore and server
 verification code already exists. Neither store provider is enabled on the live
 API or worker. This checklist does not activate charges or publish the app.
 
@@ -58,6 +58,33 @@ apply. Keep descriptions consistent with the features verified in device testing
 If the console requires a billing-enabled bundle before showing monetization
 controls, finish the internal AAB upload first, then return to product setup.
 
+### Google Cloud Notifications
+
+Run [setup-google-rtdn.sh](../../infrastructure/scripts/setup-google-rtdn.sh) in
+Google Cloud Shell using the owner's Google login. The restricted Play billing
+identity cannot enable Cloud APIs. The script prepares one topic, a separate
+keyless push identity, resource-scoped IAM grants, and an authenticated push
+subscription. It is rerunnable for matching named resources, preserves private
+IAM receipts, and refuses an existing push identity with project-wide roles or
+private keys. Pub/Sub has usage-based charges; this script does not change a
+billing account, activate the Premium plan, or connect Play notifications.
+
+The owner's December 1 Cloud Shell continuation passed validation of the named
+subscription, topic, authenticated identity, audience and wrapped delivery mode.
+The confirmed identity/audience and a matching private token-encryption key are
+prepared for API/worker. A VPS-generated replacement verifier was registered via
+its public certificate, authenticated and installed. After the owner disabled the
+old key, a fresh OAuth exchange using it was rejected; the replacement still
+authenticated. No private key crossed chat or Cloud Shell during this rotation.
+Live billing remains off, and authenticated message delivery is not yet tested.
+
+Keep Play notifications and purchases disabled until the reviewed server
+configuration is deployed. Notification-only mode can then test authenticated
+delivery while purchases stay off. Physical-device purchase/restoration
+acceptance is still required. For rollback, review
+the script's receipts and remove only resources or exact IAM bindings newly added
+by this setup; do not overwrite unrelated or concurrently changed policies.
+
 ## Apple App Store Connect
 
 1. Open Dinner Swipe Nutrition, then Monetization > Subscriptions.
@@ -95,21 +122,30 @@ expired complimentary access on physical devices.
 
 ## Verified Artifact State
 
-Read-only Expo checks on November 29 found:
+Historical Expo checks and subsequent owner-provided console evidence:
 
-- Android's latest production AAB is 0.2.2 (30), before the new native billing
-  runtime. The owner approved one new Android AAB build after CI passes. A build
-  being approved or queued is not a completed artifact or Play upload.
+- The later owner-provided Play Console screenshot confirms Android AAB 0.3.1
+  (32) is active on Internal testing. This supersedes the November 29 AAB 0.2.2
+  (30) snapshot. No physical-device purchase/restoration acceptance is implied.
 - iOS production build 0.3.1 (32) exists. No additional iOS build is assumed
   necessary for the weekly JavaScript-only fix, but actual purchase and restore
   acceptance is not yet verified.
-- Both native provider flags are off and the required store product IDs,
-  encryption key and purchase-verification credentials are not configured on the
-  live API/worker. No successful paid subscription test is claimed.
+- Google product `premium` was created in Play Console; the owner reports the
+  monthly plan saved. The supplied credential is staged outside Git, and an
+  inactive API/worker mount configuration was validated offline. The owner-run
+  notification setup passed its configuration checks, and the exact push identity
+  and audience were added to that inactive configuration. It is not applied to
+  running services. The replacement verifier is installed/authenticated and the
+  old key is disabled/rejected; encryption custody and matching API/worker settings
+  are prepared. Google purchases/test purchases remain off. Protected deployment,
+  actual notification delivery and purchase tests are pending. No successful paid
+  subscription test is claimed.
 
 ## References
 
 - [Google subscription and base-plan setup](https://support.google.com/googleplay/android-developer/answer/140504?hl=en)
 - [Google purchase testing and license testers](https://developer.android.com/google/play/billing/test)
+- [Google Play notification setup](https://developer.android.com/google/play/billing/getting-ready#configure-rtdn)
+- [Authenticated Pub/Sub push subscriptions](https://docs.cloud.google.com/pubsub/docs/authenticate-push-subscriptions)
 - [Apple subscription group and product setup](https://developer.apple.com/help/app-store-connect/manage-subscriptions/offer-auto-renewable-subscriptions/)
 - [Apple TestFlight purchase testing](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testing-subscriptions-and-in-app-purchases-in-testflight)

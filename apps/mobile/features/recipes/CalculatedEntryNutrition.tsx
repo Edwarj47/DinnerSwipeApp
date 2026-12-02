@@ -40,10 +40,10 @@ export function CalculatedEntryNutrition({ calculationId, servings, savedEntrySe
         onPress={() => { void calculation.refetch(); }} />
     </View>
     <View style={styles.values}>{NUTRIENTS.map(([field, originalLabel]) => {
-      const label = field === "calories" ? originalLabel : originalLabel.replace("(g)", `(${units[field]})`);
+      const label = field === "calories" || field === "sodium_mg" ? originalLabel : originalLabel.replace("(g)", `(${units[field]})`);
       const raw = visible ? data?.totals?.[field] : null;
       const value = raw == null || !Number.isFinite(raw) ? null : raw * ratio!;
-      const text = value == null ? "-" : field === "calories" ? String(Math.round(value * 100) / 100) :
+      const text = value == null ? "-" : field === "calories" || field === "sodium_mg" ? String(Math.round(value * 100) / 100) :
         formatWeight(convertWeight(value, "g", units[field])!, units[field]);
       return <View key={field} style={styles.value}>
         <Text style={styles.label}>{label}</Text>

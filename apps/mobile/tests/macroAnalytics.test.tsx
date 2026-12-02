@@ -15,8 +15,8 @@ const day = (date: string, calories: number, protein = 0): MacroDayTotal => ({ m
 test("trend buckets order without mutation, preserve zero days and flag incomplete nutrition", () => {
   const rows = [day("2026-10-03", 300, 30), day("2026-10-01", 100, 10), day("2026-10-02", 0)];
   expect(trendBuckets(rows, 2)).toEqual([
-    { start: "2026-10-01", end: "2026-10-02", days: 2, calories: 50, protein_g: 5 },
-    { start: "2026-10-03", end: "2026-10-03", days: 1, calories: 300, protein_g: 30 }
+    { start: "2026-10-01", end: "2026-10-02", days: 2, calories: 50, protein_g: 5, sodium_mg: null },
+    { start: "2026-10-03", end: "2026-10-03", days: 1, calories: 300, protein_g: 30, sodium_mg: null }
   ]);
   expect(rows[0].meal_date).toBe("2026-10-03");
   expect(trendBuckets([{ ...rows[0], nutrition_unavailable_count: 1 }])[0].calories).toBeNull();
@@ -65,6 +65,25 @@ test("empty analytics stays useful without presenting fabricated charts", async 
   try {
     await screen.findByText("No entries in this period");
     expect(screen.queryByTestId("analytics-chart-calories")).toBeNull();
+  } finally { screen.close(); }
+});
+
+test("multi-day sodium separates period totals from daily averages and keeps milligrams", async () => {
+  const original = request.getMockImplementation()!;
+  request.mockImplementation(async (path, init) => path.includes("/macros/analytics") ? {
+    ...(await original(path, init) as MacroAnalytics), sodium_unavailable_count: 0,
+    totals: { calories: 200, protein_g: 56.7, carbs_g: 10, fat_g: 10, fiber_g: 2, sodium_mg: 600 },
+    averages: { calories: 100, protein_g: 28.35, carbs_g: 5, fat_g: 5, fiber_g: 1, sodium_mg: 300 },
+    targets: { daily_sodium_mg: 1500 },
+    daily_totals: [ { ...day("2026-10-07", 100), sodium_mg: 200 }, { ...day("2026-10-08", 100), sodium_mg: 400 } ]
+  } : original(path, init));
+  const screen = mount();
+  try {
+    await screen.findByTestId("analytics-chart-sodium_mg");
+    expect(screen.getByLabelText("Sodium total").props.children).toBe("600 mg");
+    expect(screen.getByText("Sodium / logged day: 300 mg")).toBeTruthy();
+    expect(screen.getByText("Daily sodium limit: 1500 mg")).toBeTruthy();
+    expect(screen.getByLabelText("Sodium, 2026-10-08: 400 mg")).toBeTruthy();
   } finally { screen.close(); }
 });
 

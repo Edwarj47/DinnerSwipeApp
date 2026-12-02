@@ -25,6 +25,7 @@ import { MacroCalculator } from "./MacroCalculator";
 import { MealAssistant } from "./MealAssistant";
 import { NutritionAttribution } from "./NutritionAttribution";
 import { NutritionPendingNotice } from "./NutritionPendingNotice";
+import { SodiumTotal } from "./SodiumTotal";
 import { TourTarget } from "@/features/onboarding/TourTarget";
 import { CalendarSort, calendarDays, isISODate, macroRangeQuery, shiftISODate, todayISO } from "./macroDates";
 import {
@@ -69,11 +70,12 @@ export function PremiumMacroPanel({ tutorial }: { tutorial?: { visit?: string; d
   const [entryCarbs, setEntryCarbs] = useState("");
   const [entryFat, setEntryFat] = useState("");
   const [entryFiber, setEntryFiber] = useState("");
+  const [entrySodium, setEntrySodium] = useState("");
   const [entryNotes, setEntryNotes] = useState("");
   const [savedRecipeFingerprint, setSavedRecipeFingerprint] = useState<string | null>(null);
   const recipeDraft = { name: entryName.trim(), description: entryNotes.trim() || null, servings: 1,
     meal_type: mealLabel, source_type: "manual", nutrition: { calories: entryCalories, protein_g: entryProtein,
-      carbs_g: entryCarbs, fat_g: entryFat, fiber_g: entryFiber } };
+      carbs_g: entryCarbs, fat_g: entryFat, fiber_g: entryFiber, sodium_mg: entrySodium } };
   const recipeFingerprint = JSON.stringify(recipeDraft);
   const [recipeLog, setRecipeLog] = useState<MacroConfirmation | "new" | null>(null);
   const [calculator, setCalculator] = useState<string | "new" | null>(null);
@@ -133,7 +135,11 @@ export function PremiumMacroPanel({ tutorial }: { tutorial?: { visit?: string; d
   );
   const selectedTotal = useMemo(
     () => entries.data ? ({ calories: selectedEntries.reduce((sum, item) => sum + (item.calories ?? 0), 0),
-      protein_g: selectedEntries.reduce((sum, item) => sum + (item.protein_g ?? 0), 0), entry_count: selectedEntries.length }) : undefined,
+      protein_g: selectedEntries.reduce((sum, item) => sum + (item.protein_g ?? 0), 0),
+      sodium_mg: selectedEntries.reduce((sum, item) => sum + (item.sodium_mg ?? 0), 0),
+      consumed: selectedEntries.filter(item => item.status === "ate").length,
+      sodium_unavailable_count: selectedEntries.filter(item => item.status === "ate" && item.sodium_mg == null).length,
+      entry_count: selectedEntries.length }) : undefined,
     [entries.data, selectedEntries]
   );
 
@@ -155,6 +161,7 @@ export function PremiumMacroPanel({ tutorial }: { tutorial?: { visit?: string; d
         entryCarbs,
         entryFat,
         entryFiber,
+        entrySodium,
         entryNotes
       });
       if (editingEntryId) {
@@ -221,6 +228,7 @@ export function PremiumMacroPanel({ tutorial }: { tutorial?: { visit?: string; d
     setEntryCarbs(valueToInput(entry.carbs_g));
     setEntryFat(valueToInput(entry.fat_g));
     setEntryFiber(valueToInput(entry.fiber_g));
+    setEntrySodium(valueToInput(entry.sodium_mg));
     setEntryNotes(entry.notes ?? "");
     setMacroView("day");
   }
@@ -234,6 +242,7 @@ export function PremiumMacroPanel({ tutorial }: { tutorial?: { visit?: string; d
     setEntryCarbs("");
     setEntryFat("");
     setEntryFiber("");
+    setEntrySodium("");
     setEntryNotes("");
   }
 
@@ -264,6 +273,8 @@ export function PremiumMacroPanel({ tutorial }: { tutorial?: { visit?: string; d
             <Metric label="Protein" value={summary.data ? `${formatWeight(convertWeight(summary.data.totals.protein_g, "g", unit)!, unit)} ${unit}` : "-"} />
             <Metric label="Calories" value={summary.data ? String(summary.data.totals.calories) : "-"} />
           </View></TourTarget>
+          {summary.data ? <SodiumTotal value={summary.data.totals.sodium_mg} consumed={summary.data.eaten_meals}
+            missingEntries={summary.data.sodium_unavailable_count} limit={summaryRange === 1 ? targets.data?.daily_sodium_mg : undefined} /> : null}
           {summary.data?.nutrition_unavailable_count ? <NutritionPendingNotice refreshing={summary.isFetching} onRefresh={() => { void summary.refetch(); }} /> : null}
 
           <SegmentedControl
@@ -309,6 +320,9 @@ export function PremiumMacroPanel({ tutorial }: { tutorial?: { visit?: string; d
               setEntryFat={setEntryFat}
               entryFiber={entryFiber}
               setEntryFiber={setEntryFiber}
+              entrySodium={entrySodium}
+              setEntrySodium={setEntrySodium}
+              sodiumLimit={targets.data?.daily_sodium_mg}
               entryNotes={entryNotes}
               setEntryNotes={setEntryNotes}
               editingEntryId={editingEntryId}
@@ -387,6 +401,9 @@ function DayMacroView({
   setEntryFat,
   entryFiber,
   setEntryFiber,
+  entrySodium,
+  setEntrySodium,
+  sodiumLimit,
   entryNotes,
   setEntryNotes,
   editingEntryId,
@@ -403,7 +420,7 @@ function DayMacroView({
 }: {
   selectedDate: string;
   setSelectedDate: (value: string) => void;
-  selectedTotal?: { calories: number; protein_g: number; entry_count: number };
+  selectedTotal?: { calories: number; protein_g: number; sodium_mg: number; sodium_unavailable_count: number; consumed: number; entry_count: number };
   selectedEntries: MacroConfirmation[];
   nutritionRefreshing: boolean;
   onRefreshNutrition: () => void;
@@ -421,6 +438,9 @@ function DayMacroView({
   setEntryFat: (value: string) => void;
   entryFiber: string;
   setEntryFiber: (value: string) => void;
+  entrySodium: string;
+  setEntrySodium: (value: string) => void;
+  sodiumLimit?: number | null;
   entryNotes: string;
   setEntryNotes: (value: string) => void;
   editingEntryId: string | null;
@@ -457,7 +477,8 @@ function DayMacroView({
         <Metric label="Protein" value={selectedTotal ? `${formatWeight(convertWeight(selectedTotal.protein_g, "g", unit)!, unit)} ${unit}` : "-"} />
         <Metric label="Entries" value={selectedTotal ? String(selectedTotal.entry_count) : "-"} />
       </View>
-
+      {selectedTotal ? <SodiumTotal value={selectedTotal.sodium_mg} consumed={selectedTotal.consumed}
+        missingEntries={selectedTotal.sodium_unavailable_count} limit={sodiumLimit} /> : null}
       <View style={styles.entryForm}>
         <Text style={styles.subsection}>{editingEntryId ? "Edit entry" : "Add macro entry"}</Text>
         <TextInput accessibilityLabel="Entry name" value={entryName} onChangeText={setEntryName} placeholder="Meal, snack, or beverage" style={styles.input} />
@@ -469,6 +490,7 @@ function DayMacroView({
           <MacroField label={`Carbs (${units.carbs_g})`}><WeightTextInput accessibilityLabel={`Carbs ${units.carbs_g === "g" ? "grams" : "ounces"}`} grams={entryCarbs} onChangeGrams={setEntryCarbs} unit={units.carbs_g} placeholder="Optional" style={styles.input} /></MacroField>
           <MacroField label={`Fat (${units.fat_g})`}><WeightTextInput accessibilityLabel={`Fat ${units.fat_g === "g" ? "grams" : "ounces"}`} grams={entryFat} onChangeGrams={setEntryFat} unit={units.fat_g} placeholder="Optional" style={styles.input} /></MacroField>
           <MacroField label={`Fiber (${units.fiber_g})`}><WeightTextInput accessibilityLabel={`Fiber ${units.fiber_g === "g" ? "grams" : "ounces"}`} grams={entryFiber} onChangeGrams={setEntryFiber} unit={units.fiber_g} placeholder="Optional" style={styles.input} /></MacroField>
+          <MacroField label="Sodium (mg)"><TextInput accessibilityLabel="Sodium (mg)" value={entrySodium} onChangeText={setEntrySodium} keyboardType="decimal-pad" placeholder="Optional" style={styles.input} /></MacroField>
         </View>
         <Text style={styles.fieldLabel}>Notes</Text>
         <TextInput accessibilityLabel="Entry notes" value={entryNotes} onChangeText={setEntryNotes} placeholder="Notes" style={styles.input} />
@@ -612,6 +634,7 @@ function AnalyticsMacroView({
         <MacroLine label="Protein" value={analytics?.totals.protein_g ?? 0} target={analytics?.targets.daily_protein_g ?? null} nutrient="protein_g" />
         <MacroLine label="Carbs" value={analytics?.totals.carbs_g ?? 0} target={analytics?.targets.daily_carbs_g ?? null} nutrient="carbs_g" />
         <MacroLine label="Fat" value={analytics?.totals.fat_g ?? 0} target={analytics?.targets.daily_fat_g ?? null} nutrient="fat_g" />
+        {analytics ? <SodiumTotal value={analytics.totals.sodium_mg} consumed={analytics.eaten_meals} missingEntries={analytics.sodium_unavailable_count} /> : null}
       </View>
       <Button label="Export analytics" icon="download" variant="primary" disabled={exportPending} onPress={onExport} />
     </View>
@@ -704,6 +727,7 @@ function macroEntryPayload({
   entryCarbs,
   entryFat,
   entryFiber,
+  entrySodium,
   entryNotes
 }: {
   entryName: string;
@@ -714,6 +738,7 @@ function macroEntryPayload({
   entryCarbs: string;
   entryFat: string;
   entryFiber: string;
+  entrySodium: string;
   entryNotes: string;
 }) {
   return {
@@ -727,6 +752,7 @@ function macroEntryPayload({
     carbs_g: inputToNumber(entryCarbs),
     fat_g: inputToNumber(entryFat),
     fiber_g: inputToNumber(entryFiber),
+    sodium_mg: inputToNumber(entrySodium),
     notes: entryNotes.trim() || null
   };
 }

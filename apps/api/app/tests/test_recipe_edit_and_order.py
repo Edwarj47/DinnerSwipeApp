@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -28,7 +29,10 @@ def edited_payload() -> dict[str, Any]:
         "ingredients": [{"original_text": "2 carrots", "sort_order": 0}],
         "instructions": [{"text": "Serve the carrots", "step_number": 1}],
         "tags": ["vegetarian", "vegetarian"],
-        "nutrition": {"calories": 160, "protein_g": 30, "carbs_g": 4, "fat_g": 3, "fiber_g": 2},
+        "nutrition": {
+            "calories": 160, "protein_g": 30, "carbs_g": 4,
+            "fat_g": 3, "fiber_g": 2, "sodium_mg": 180,
+        },
     }
 
 
@@ -47,6 +51,7 @@ def test_full_edit_updates_children_groceries_but_preserves_history(
         meal_date=date.fromisoformat(plan["week_start"]),
         calories=500,
         protein_g=60,
+        sodium_mg=500,
     )
     db_session.add(log)
     db_session.commit()
@@ -69,7 +74,7 @@ def test_full_edit_updates_children_groceries_but_preserves_history(
     assert any("carrot" in item["normalized_name"] for item in grocery["items"])
     assert not any("pasta" in item["normalized_name"] for item in grocery["items"])
     db_session.refresh(log)
-    assert log.calories == 500 and log.protein_g == 60
+    assert log.calories == 500 and log.protein_g == 60 and log.sodium_mg == 500
     # Saving unchanged content must not count the recipe itself as a duplicate.
     assert (
         client.put(f"/api/v1/recipes/{recipe['id']}", headers=auth_headers, json=payload).json()[
@@ -124,8 +129,17 @@ def test_edit_validation_and_ownership_preserve_existing_recipe(
 
 
 def test_reorder_is_atomic_persistent_and_rejects_incomplete_or_foreign_ids(
-    client: TestClient, auth_headers: dict[str, str]
+    client: TestClient, auth_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    fixed = datetime.now(UTC)
+
+    class PhotoClock:
+        @staticmethod
+        def now(_timezone: object) -> datetime:
+            return fixed
+
+    # Expiring photo links are response metadata, not a reorder mutation.
+    monkeypatch.setattr("app.services.private_media.datetime", PhotoClock)
     _, _, first = add_meal(client, auth_headers, "First meal")
     _, plan, second = add_meal(client, auth_headers, "Second meal")
     slots = sorted(plan["slots"], key=lambda item: item["sort_order"])

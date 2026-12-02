@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import time
 from datetime import date, timedelta
+from typing import Any, cast
 from uuid import uuid4
 
 import httpx
@@ -29,6 +30,7 @@ from app.services import calculator
 from app.services.billing import PREMIUM_PLAN_KEY
 from app.services.fatsecret import FatSecretClient
 from app.services.nutrition_consent import FATSECRET_TERMS_VERSION, accept_nutrition_terms
+from app.tests.test_nutrition_service import FOOD
 from app.tests.test_nutrition_service import provider as provider_fixture
 
 provider = provider_fixture
@@ -206,6 +208,54 @@ def test_database_values_never_persist_and_logging_scales(
             f"/api/v1/recipes/{saved['recipe_id']}/nutrition",
             headers=premium,
             json={"calories": 100},
+        ).status_code
+        == 422
+    )
+
+
+@pytest.mark.parametrize("sodium", [0, 180])
+def test_database_sodium_is_refreshed_scaled_and_never_persisted(
+    client: TestClient,
+    db_session: Session,
+    premium: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    sodium: int,
+) -> None:
+    serving = cast(dict[str, Any], FOOD)["food"]["servings"]["serving"]
+    monkeypatch.setitem(serving, "sodium", str(sodium))
+    assert client.get("/api/v1/nutrition/foods/42", headers=premium).status_code == 200
+    saved = client.post(
+        "/api/v1/nutrition/calculations", headers=premium, json=payload("recipe", database=True)
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["totals"]["sodium_mg"] == sodium * 2
+    logged = client.post(
+        "/api/v1/macros/entries",
+        headers=premium,
+        json={"recipe_id": saved.json()["recipe_id"], "servings_consumed": 2},
+    )
+    assert logged.status_code == 200, logged.text
+    assert logged.json()["sodium_mg"] == sodium
+    row = db_session.get(MealMacroConfirmation, logged.json()["id"])
+    assert row
+    db_session.commit()
+    db_session.refresh(row)
+    assert row.sodium_mg is None
+    calculation = db_session.get(NutritionCalculation, logged.json()["calculator_id"])
+    assert (
+        calculation
+        and "nutrition" not in calculation.items[0]
+        and "sodium" not in str(calculation.items)
+    )
+    summary = client.get("/api/v1/macros/summary?days=1", headers=premium).json()
+    assert summary["totals"]["sodium_mg"] == sodium and summary["sodium_unavailable_count"] == 0
+    exported = client.get("/api/v1/macros/export?days=1", headers=premium).json()
+    assert exported["entries"][0]["sodium_mg"] is None
+    assert exported["analytics"]["sodium_unavailable_count"] == 1
+    assert exported["nutrition_references"]
+    assert (
+        client.put(
+            f"/api/v1/macros/entries/{row.id}", headers=premium, json={"sodium_mg": sodium}
         ).status_code
         == 422
     )

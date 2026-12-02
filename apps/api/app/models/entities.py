@@ -136,6 +136,7 @@ class MacroProfileTarget(Base, TimestampMixin):
     daily_protein_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     daily_carbs_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     daily_fat_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    daily_sodium_mg: Mapped[float | None] = mapped_column(Float, nullable=True)
     goal: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
 
@@ -269,6 +270,7 @@ class RecipeMacroProfile(Base, TimestampMixin):
     carbs_g_per_serving: Mapped[float | None] = mapped_column(Float, nullable=True)
     fat_g_per_serving: Mapped[float | None] = mapped_column(Float, nullable=True)
     fiber_g_per_serving: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sodium_mg_per_serving: Mapped[float | None] = mapped_column(Float, nullable=True)
     source: Mapped[str] = mapped_column(String(64), default="manual")
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     needs_review: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -379,6 +381,7 @@ class MealMacroConfirmation(Base, TimestampMixin):
     carbs_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     fat_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     fiber_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sodium_mg: Mapped[float | None] = mapped_column(Float, nullable=True)
     macro_source: Mapped[str] = mapped_column(String(64), default="unmatched_recipe")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 

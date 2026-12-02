@@ -47,8 +47,8 @@ export function RecipeNutritionPanel({ recipe, onUpdated }: { recipe: Recipe; on
         <Button label="Cancel" icon="close" disabled={save.isPending} onPress={() => setEditing(false)} /></View>
     </> : <>
       <View style={styles.values}>{NUTRIENTS.map(([key, label]) => <View key={key} style={[styles.value, valueSize]}>
-        <Text style={styles.label}>{key === "calories" ? label : label.replace("(g)", `(${units[key]})`)}</Text>
-        <Text style={styles.number}>{values?.[key] == null ? recipe.calculator_id ? "Pending" : "Not entered" : key === "calories" ? values[key] : formatWeight(convertWeight(values[key]!, "g", units[key])!, units[key])}</Text>
+        <Text style={styles.label}>{key === "calories" || key === "sodium_mg" ? label : label.replace("(g)", `(${units[key]})`)}</Text>
+        <Text style={styles.number}>{values?.[key] == null ? recipe.calculator_id ? "Pending" : "Not entered" : key === "calories" || key === "sodium_mg" ? Math.round(values[key]! * 100) / 100 : formatWeight(convertWeight(values[key]!, "g", units[key])!, units[key])}</Text>
       </View>)}</View>
       <View style={styles.actions}>
         {recipe.can_edit ? <Button label="Edit nutrition" icon="create-outline" onPress={() => {

@@ -39,6 +39,7 @@ services:
       - "127.0.0.1:8108:8000"
     volumes:
       - dinner_swipe_media:/app/media
+      - /etc/dinner-swipe/native-billing:/run/secrets/dinner-swipe-native:ro
     read_only: true
     tmpfs:
       - /tmp:size=256m,mode=1777
@@ -74,6 +75,7 @@ services:
         condition: service_healthy
     volumes:
       - dinner_swipe_media:/app/media
+      - /etc/dinner-swipe/native-billing:/run/secrets/dinner-swipe-native:ro
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777

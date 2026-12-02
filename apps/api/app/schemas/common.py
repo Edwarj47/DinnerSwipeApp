@@ -181,6 +181,7 @@ class MacroTargetIn(ApiModel):
     daily_protein_g: float | None = Field(default=None, ge=0, le=1000)
     daily_carbs_g: float | None = Field(default=None, ge=0, le=2000)
     daily_fat_g: float | None = Field(default=None, ge=0, le=1000)
+    daily_sodium_mg: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
     goal: str | None = Field(default=None, max_length=80)
 
 
@@ -201,6 +202,7 @@ class MealMacroConfirmationIn(ApiModel):
     carbs_g: float | None = Field(default=None, ge=0, le=2000)
     fat_g: float | None = Field(default=None, ge=0, le=1000)
     fiber_g: float | None = Field(default=None, ge=0, le=500)
+    sodium_mg: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
     notes: str | None = Field(default=None, max_length=500)
 
     @field_validator("meal_label")
@@ -220,6 +222,7 @@ class MacroEntryUpdate(ApiModel):
     carbs_g: float | None = Field(default=None, ge=0, le=2000)
     fat_g: float | None = Field(default=None, ge=0, le=1000)
     fiber_g: float | None = Field(default=None, ge=0, le=500)
+    sodium_mg: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
     notes: str | None = Field(default=None, max_length=500)
 
     @field_validator("meal_label")
@@ -247,6 +250,7 @@ class MealMacroConfirmationOut(ApiModel):
     carbs_g: float | None
     fat_g: float | None
     fiber_g: float | None
+    sodium_mg: float | None = None
     macro_source: str
     notes: str | None
     created_at: datetime
@@ -255,6 +259,7 @@ class MealMacroConfirmationOut(ApiModel):
 class MacroSummary(ApiModel):
     temporary_nutrition: bool = False
     nutrition_unavailable_count: int = 0
+    sodium_unavailable_count: int = 0
     days: int
     start_date: date
     end_date: date
@@ -269,12 +274,14 @@ class MacroSummary(ApiModel):
 
 class MacroDayTotal(ApiModel):
     nutrition_unavailable_count: int = 0
+    sodium_unavailable_count: int = 0
     meal_date: date
     calories: float
     protein_g: float
     carbs_g: float
     fat_g: float
     fiber_g: float
+    sodium_mg: float = 0
     eaten_meals: int
     skipped_meals: int
     entry_count: int
@@ -283,6 +290,7 @@ class MacroDayTotal(ApiModel):
 class MacroAnalytics(ApiModel):
     temporary_nutrition: bool = False
     nutrition_unavailable_count: int = 0
+    sodium_unavailable_count: int = 0
     days: int
     start_date: date
     end_date: date
@@ -335,6 +343,7 @@ class RecipeNutrition(ApiModel):
     carbs_g: float | None = Field(default=None, ge=0, le=2000, allow_inf_nan=False)
     fat_g: float | None = Field(default=None, ge=0, le=1000, allow_inf_nan=False)
     fiber_g: float | None = Field(default=None, ge=0, le=500, allow_inf_nan=False)
+    sodium_mg: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
 
 
 class RecipeCreate(ApiModel):

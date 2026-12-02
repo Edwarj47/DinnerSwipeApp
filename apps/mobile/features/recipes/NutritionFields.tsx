@@ -8,11 +8,11 @@ export function NutritionFields({ value, onChange }: { value: NutritionInputs; o
   const units = useMeasurementUnits();
   const { fontScale } = useWindowDimensions();
   return <View style={styles.grid}>{NUTRIENTS.map(([key, originalLabel]) => {
-    const unit = key === "calories" ? "g" : units[key];
+    const unit = key === "calories" || key === "sodium_mg" ? "g" : units[key];
     const label = originalLabel.replace("(g)", `(${unit})`);
     return <View key={key} style={[styles.field, fontScale > 1.3 && { flexBasis: "100%" }]}>
       <Text style={styles.label}>{label}</Text>
-      {key === "calories" ? <TextInput accessibilityLabel={label} keyboardType="decimal-pad" value={value[key]} placeholder="Not entered"
+      {key === "calories" || key === "sodium_mg" ? <TextInput accessibilityLabel={label} keyboardType="decimal-pad" value={value[key]} placeholder="Not entered"
         onChangeText={text => onChange({ ...value, [key]: text })} style={styles.input} />
         : <WeightTextInput accessibilityLabel={label} grams={value[key]} onChangeGrams={text => onChange({ ...value, [key]: text })}
           unit={unit} placeholder="Not entered" style={styles.input} />}

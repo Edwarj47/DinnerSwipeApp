@@ -298,12 +298,12 @@ function Totals({ value }: { value: RecipeNutrition }) {
   const styles = useThemedStyles(createStyles);
   const units = useMeasurementUnits();
   return <View style={styles.totals}>{NUTRIENTS.map(([field, label]) => <View key={field} style={styles.metric}>
-    <Text style={styles.meta}>{field === "calories" ? label : label.replace("(g)", `(${units[field]})`)}</Text>
-    <Text style={styles.name}>{value[field] == null ? "-" : field === "calories" ? value[field] : formatWeight(convertWeight(value[field]!, "g", units[field])!, units[field])}</Text>
+    <Text style={styles.meta}>{field === "calories" || field === "sodium_mg" ? label : label.replace("(g)", `(${units[field]})`)}</Text>
+    <Text style={styles.name}>{value[field] == null ? "-" : field === "calories" || field === "sodium_mg" ? Math.round(value[field]! * 100) / 100 : formatWeight(convertWeight(value[field]!, "g", units[field])!, units[field])}</Text>
   </View>)}</View>;
 }
 function message(reason: unknown) { return reason instanceof Error ? reason.message : "Unable to complete this action. Try again."; }
-function emptyValues(): RecipeNutrition { return { calories: null, protein_g: null, carbs_g: null, fat_g: null, fiber_g: null }; }
+function emptyValues(): RecipeNutrition { return { calories: null, protein_g: null, carbs_g: null, fat_g: null, fiber_g: null, sodium_mg: null }; }
 const createStyles = (Colors: ThemeColors) => StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "center", alignItems: "center", padding: 12 },
   sheet: { width: "100%", maxWidth: 540, maxHeight: "92%", backgroundColor: Colors.surface, borderRadius: 8, padding: 14, gap: 12 },

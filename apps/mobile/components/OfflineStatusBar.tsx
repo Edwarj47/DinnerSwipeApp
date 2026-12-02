@@ -9,7 +9,7 @@ import { discardOfflineChange, useOfflineStatus } from "@/services/offlineStore"
 
 const fieldLabels: Record<string, string> = { is_checked: "Collected", quantity: "Quantity", entry_name: "Name", meal_date: "Date",
   meal_label: "Meal", servings_consumed: "Servings", status: "Status", calories: "Calories", protein_g: "Protein (g)",
-  carbs_g: "Carbs (g)", fat_g: "Fat (g)", fiber_g: "Fiber (g)", notes: "Notes" };
+  carbs_g: "Carbs (g)", fat_g: "Fat (g)", fiber_g: "Fiber (g)", sodium_mg: "Sodium (mg)", notes: "Notes" };
 export const SYNC_NOTICE_DELAY_MS = 10_000;
 
 export function OfflineStatusBar() {

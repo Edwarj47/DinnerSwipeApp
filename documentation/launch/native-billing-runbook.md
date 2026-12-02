@@ -40,6 +40,7 @@ client-supplied price, tier, expiry or premium flag as entitlement evidence.
 | --- | --- |
 | `NATIVE_TOKEN_ENCRYPTION_KEY` | Fernet key for stored provider references; preserve securely and plan key rotation before changing it |
 | `NATIVE_GOOGLE_ENABLED` | Off until Google prerequisites and acceptance are complete |
+| `NATIVE_GOOGLE_NOTIFICATIONS_ENABLED` | Receive authenticated Google notifications without enabling purchases; defaults off, and does not authorize purchase verification or Premium grants |
 | `NATIVE_GOOGLE_PRODUCT_ID`, `NATIVE_GOOGLE_BASE_PLAN_ID` | Exact configured monthly product/base plan |
 | `NATIVE_GOOGLE_CREDENTIALS_PATH` | Mounted service-account credentials, with only required Play access for this app |
 | `NATIVE_GOOGLE_PUSH_AUDIENCE` | Exact configured Pub/Sub OIDC audience |
@@ -82,6 +83,40 @@ instructions. Send a console test notification; confirm authenticated delivery,
 durable deduplication, worker processing and authoritative subscription retrieval.
 An RTDN event is a signal to fetch current state, not itself a Premium grant.
 
+The notification-only flag permits console test delivery while purchases remain
+disabled. Test events are recorded as done; events with a purchase reference remain
+encrypted and retryable until authoritative purchase verification is enabled.
+This mode is preparation, not acceptance of renewal/refund processing for paying
+customers. Normal enabled Google billing continues to accept notifications too.
+
+### Verifier Key Rotation
+
+Use `infrastructure/scripts/rotate_google_billing_key.py` with the existing API
+Python environment. Run it as root with a new direct child directory under
+`/var/lib/dinner-swipe/native-billing-setup`; keep the project and production claims.
+
+1. `prepare <directory>` backs up the installed verifier and generates an RSA
+   private key and a generic public certificate on the VPS. It refuses to replace
+   an existing rotation directory. The installed credential is unchanged.
+2. `cloud-shell <directory>` prints only the public-certificate registration block
+   for the owner's Google login. No private key, token, IAM role change or old-key
+   disable command is included.
+3. After registration, `install <directory>` matches the certificate fingerprint
+   against Google's public metadata, authenticates with Google Auth, then replaces
+   the verifier atomically, preserving its owner and mode0400. Failures before
+   authentication leave the old installed credential untouched. Repeated installs
+   reauthenticate and reconcile an interrupted receipt update.
+4. Only after that success, disable the exact old key in owner Cloud Shell and
+   confirm the new key still authenticates. Existing short-lived access tokens
+   can remain valid until expiry; disabling a key is not service-account deletion.
+5. Preserve private rollback material, token-encryption custody and the recorded
+   certificate expiry. Uploaded certificates expire after365days in this helper;
+   rotate before the private `state.json` expiry, not after an authentication outage.
+
+Do not give the billing service account permission to manage its own keys. Do not
+upload replacement JSON through chat or place it in the repository. This flow
+follows Google's public-certificate handoff guidance and uses existing libraries.
+
 Configure **license testers** separately from internal-track testers and select
 test payment methods. An internal-track account can otherwise make a real purchase.
 Use distinct Dinner Swipe test logins to exercise correct-account and wrong-account
@@ -118,10 +153,10 @@ purchase test. Keep review credentials and sandbox testers separate.
    readiness at the new migration head and preserve unrelated containers.
 3. Supply protected store configuration to API and worker in the intended test
    environment. Check no secret entered mobile configuration or logs.
-4. Use the reviewed current native runtime (0.3.1/code32 as of November29); keep
-   preview APK distribution, Play AAB and iOS archive distinct. iOS32 already
-   exists, while Android's latest production AAB is still0.2.2/code30. The old
-   Android runtime cannot acquire the new native module through OTA.
+4. Use the reviewed current native runtime (0.3.1/code32); keep preview APK
+   distribution, Play AAB and iOS archive distinct. The owner confirmed Android32
+   is on Internal testing, and iOS32 exists. Compatible JavaScript changes can
+   use OTA, but a changed native module requires a new reviewed native binary.
 5. Perform the acceptance matrix below. Enable each purchase provider and account
    fulfillment only after its prerequisites pass; update public policies/forms to
    match what is actually live.
@@ -163,5 +198,6 @@ enabling web automatic tax or claiming taxes are handled for every region.
 
 - [Google billing setup](https://developer.android.com/google/play/billing/getting-ready)
 - [Google RTDN reference](https://developer.android.com/google/play/billing/rtdn-reference)
+- [Google public-certificate key handoff](https://docs.cloud.google.com/iam/docs/best-practices-for-managing-service-account-keys#dont_pass_service_account_keys_between_users)
 - [Apple subscriptions](https://developer.apple.com/help/app-store-connect/manage-subscriptions/offer-auto-renewable-subscriptions)
 - [Apple notifications](https://developer.apple.com/documentation/appstoreservernotifications/enabling-app-store-server-notifications)

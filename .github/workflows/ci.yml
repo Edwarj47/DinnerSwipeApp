@@ -23,6 +23,10 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -U pip
       - run: pip install -e "apps/api[dev]"
+      - name: Test private Google billing key rotation
+        run: |
+          ruff check --no-cache infrastructure/scripts/rotate_google_billing_key.py infrastructure/tests/test_google_billing_key.py
+          python -B -m unittest discover -s infrastructure/tests -p test_google_billing_key.py
       - name: Check backend dependency resolution
         run: |
           python -m pip check

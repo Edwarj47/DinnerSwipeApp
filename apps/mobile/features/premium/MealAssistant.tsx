@@ -97,7 +97,7 @@ export function MealAssistant({ voiceEnabled, onClose, onSaved, initialMealDate 
         if (!current?.some(row => row.expires != null && row.expires <= now)) return current;
         return current.map(row => row.expires != null && row.expires <= now ? { ...row,
           foodLabel: undefined, servingLabel: undefined,
-          values: { calories: null, protein_g: null, carbs_g: null, fat_g: null, fiber_g: null }
+          values: { calories: null, protein_g: null, carbs_g: null, fat_g: null, fiber_g: null, sodium_mg: null }
         } : row);
       });
       if (resultsExpire && resultsExpire <= now) { setResults(null); setResultsExpire(0); }

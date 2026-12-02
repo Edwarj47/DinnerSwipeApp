@@ -14,7 +14,7 @@ jest.mock("@/services/api", () => ({ apiFetch: jest.fn() }));
 jest.mock("@/features/premium/MacroDatePicker", () => ({ MacroDatePicker: () => null }));
 const request = jest.mocked(apiFetch);
 const recipe = { id: "recipe-1", name: "Rice bowl", servings: 4, meal_type: "dinner", is_hidden: false,
-  nutrition: { calories: 400, protein_g: 20, carbs_g: null, fat_g: 0, fiber_g: null } } as Recipe;
+  nutrition: { calories: 400, protein_g: 20, carbs_g: null, fat_g: 0, fiber_g: null, sodium_mg: null } } as Recipe;
 function mount(element: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { gcTime: 0 } } });
   const screen = render(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
@@ -175,5 +175,16 @@ test("hidden section loads on expand and unhide clears only that local history",
     await waitFor(() => expect(usePlannerStore.getState().history.map(item => item.recipe.id)).toEqual(["other"]));
     fireEvent.press(screen.getByLabelText("Hidden Recipes"));
     expect(screen.queryByLabelText("Open Rice bowl")).toBeNull();
+  } finally { screen.close(); }
+});
+
+test.each([null, 0, 15])("recipe library omits missing time and preserves entered minutes (%s)", async minutes => {
+  request.mockResolvedValue([{ ...recipe, total_minutes: minutes }]);
+  const screen = mount(<RecipeLibrarySection collection="library" q="" onOpen={jest.fn()} onActions={jest.fn()} />);
+  try {
+    await screen.findByLabelText("Open Rice bowl");
+    expect(screen.queryByText(/\?\s*min/i)).toBeNull();
+    if (minutes != null) expect(screen.getByText(`${minutes} min`)).toBeTruthy();
+    else expect(screen.queryByText(/min$/)).toBeNull();
   } finally { screen.close(); }
 });

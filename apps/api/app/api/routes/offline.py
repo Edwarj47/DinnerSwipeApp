@@ -97,7 +97,9 @@ def _apply(payload: OfflineEdit, db: DbDep, user: BasicUser) -> dict[str, object
     if payload.kind == "macro_create":
         if db.get(MealMacroConfirmation, str(payload.operation_id)):
             raise HTTPException(409, "This entry ID is already in use.")
-        values = MealMacroConfirmationIn.model_validate(payload.values)
+        # Older queued snapshots have no sodium; preserve that unknown instead of
+        # deriving it from a recipe that may have changed since the meal.
+        values = MealMacroConfirmationIn.model_validate({"sodium_mg": None, **payload.values})
         # Capture a definite date and totals on the device; never derive them at replay time.
         if not values.meal_date or values.weekly_plan_slot_id:
             raise HTTPException(

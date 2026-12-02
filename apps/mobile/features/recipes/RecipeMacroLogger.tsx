@@ -1,10 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Crypto from "expo-crypto";
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Button } from "@/components/Button";
-import { SearchField } from "@/components/SearchField";
 import { useTransientMessage } from "@/components/useTransientMessage";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { useThemeColors, useThemedStyles, ThemeColors } from "@/components/theme";
@@ -17,7 +16,7 @@ import { mealLabelOptions, normalizeMealLabel } from "@/services/mealCategories"
 import { MacroConfirmation, Recipe } from "@/services/types";
 import { NutritionFields } from "./NutritionFields";
 import { nutritionInputs, parseNutrition, scaleNutritionInputs } from "./recipeNutrition";
-import { RecipePhoto } from "./RecipePhoto";
+import { RecipeLogPicker } from "./RecipeLogPicker";
 import { CalculatedEntryNutrition } from "./CalculatedEntryNutrition";
 
 // Mount a fresh logger for each entry so drafts cannot leak between recipes or days.
@@ -29,7 +28,6 @@ export function RecipeMacroLogger({ recipe: initialRecipe, entry, date = todayIS
   const client = useQueryClient();
   const offline = useOfflineStatus(state => state.offline);
   const [recipe, setRecipe] = useState(initialRecipe);
-  const [q, setQ] = useState("");
   const [mealDate, setMealDate] = useState(entry?.meal_date ?? date);
   const [label, setLabel] = useState(() => normalizeMealLabel(entry?.meal_label ?? initialRecipe?.meal_type));
   const [portions, setPortions] = useState(String(entry?.servings_consumed ?? 1));
@@ -44,12 +42,6 @@ export function RecipeMacroLogger({ recipe: initialRecipe, entry, date = todayIS
   const recipeRequest = useRef<{ fingerprint: string; id: string } | null>(null);
   const calculationId = entry?.calculator_id ?? recipe?.calculator_id;
   const recipeFingerprint = JSON.stringify({ name: recipeName.trim(), label, portions, nutrition, notes });
-  const recipes = useInfiniteQuery({
-    queryKey: ["recipes", "macro-picker", q], initialPageParam: 0,
-    queryFn: ({ pageParam }) => apiFetch<Recipe[]>(`/api/v1/recipes?collection=library&limit=30&offset=${pageParam}&q=${encodeURIComponent(q)}`),
-    getNextPageParam: (last, pages) => last.length === 30 ? pages.length * 30 : undefined,
-    enabled: !recipe && !entry
-  });
   function changePortions(text: string) {
     setPortions(text);
     const next = Number(text);
@@ -118,19 +110,9 @@ export function RecipeMacroLogger({ recipe: initialRecipe, entry, date = todayIS
     <View style={styles.backdrop}><View style={styles.sheet} accessibilityViewIsModal>
       <View style={styles.header}><Text style={styles.heading}>{entry ? "Edit logged meal" : "Log a recipe"}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Close recipe log" disabled={working} onPress={onClose} style={styles.icon}><Ionicons name="close" size={24} color={Colors.ink} /></Pressable></View>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {!recipe && !entry ? <>
-          <SearchField accessibilityLabel="Search recipes to log" placeholder="Search recipes" value={q} onChangeText={setQ} />
-          {recipes.isLoading ? <Text>Loading recipes...</Text> : null}
-          {recipes.isError ? <Button label="Retry recipes" icon="refresh" onPress={() => { void recipes.refetch(); }} /> : null}
-          {recipes.data?.pages.flat().map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`Log ${item.name}`} style={styles.recipe}
-            onPress={() => { setRecipe(item); setLabel(normalizeMealLabel(item.meal_type)); setNutrition(nutritionInputs(item.nutrition)); }}>
-            <RecipePhoto photoUrl={item.photo_url} accessibilityLabel={`${item.name} photo`} style={styles.photo} /><View style={{ flex: 1 }}><Text style={styles.name}>{item.name}</Text>
-              <Text style={styles.meta}>{item.nutrition?.calories != null ? `${item.nutrition.calories} cal / serving` : "Calories not entered"}</Text></View>
-            <Ionicons name="add-circle-outline" size={24} color={Colors.accent} /></Pressable>)}
-          {recipes.data && !recipes.data.pages.flat().length ? <Text style={styles.meta}>No recipes found.</Text> : null}
-          {recipes.hasNextPage ? <Button label="More recipes" icon="chevron-down" disabled={recipes.isFetchingNextPage} onPress={() => { void recipes.fetchNextPage(); }} /> : null}
-        </> : <>
+      {!recipe && !entry ? <RecipeLogPicker onSelect={item => {
+        setRecipe(item); setLabel(normalizeMealLabel(item.meal_type)); setNutrition(nutritionInputs(item.nutrition));
+      }} /> : <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={styles.name}>{entry?.entry_name ?? entry?.recipe_name ?? recipe?.name}</Text>
           <View style={styles.header}><TextInput accessibilityLabel="Recipe log date" value={mealDate} onChangeText={setMealDate} style={[styles.input, styles.flexInput]} /><MacroDatePicker value={mealDate} onChange={setMealDate} /></View>
           <SegmentedControl accessibilityLabel="Logged meal" wrap value={label} onChange={setLabel} options={mealLabelOptions(label)} />
@@ -164,10 +146,9 @@ export function RecipeMacroLogger({ recipe: initialRecipe, entry, date = todayIS
             {recipeStatus ? <Text accessibilityLiveRegion="polite" style={styles.success}>{recipeStatus}</Text> : null}
             {saveRecipe.isError ? <Text accessibilityRole="alert" style={styles.error}>{saveRecipe.error instanceof Error ? saveRecipe.error.message : "Unable to save recipe. Please try again."}</Text> : null}
           </> : null}
-        </>}
         {localError || save.isError ? <Text accessibilityRole="alert" style={styles.error}>{localError || (save.error instanceof Error ? save.error.message : "Unable to save entry.")}</Text> : null}
         {remove.isError ? <Text accessibilityRole="alert" style={styles.error}>Unable to delete entry. Please try again.</Text> : null}
-      </ScrollView>
+      </ScrollView>}
     </View></View>
   </Modal>;
 }
@@ -178,8 +159,7 @@ const createStyles = (Colors: ThemeColors) => (StyleSheet.create({
   icon: { width: 44, height: 44, justifyContent: "center", alignItems: "center" }, content: { gap: 12, paddingBottom: 12 },
   input: { minHeight: 48, borderWidth: 1, borderColor: Colors.border, borderRadius: 8, paddingHorizontal: 10, color: Colors.ink },
   flexInput: { flex: 1, minWidth: 0, width: 0 },
-  recipe: { flexDirection: "row", gap: 10, alignItems: "center", paddingVertical: 12, borderBottomWidth: 1, borderColor: Colors.border },
-  photo: { width: 48, height: 48, borderRadius: 6 }, name: { color: Colors.ink, fontSize: 16, fontWeight: "700" },
+  name: { color: Colors.ink, fontSize: 16, fontWeight: "700" },
   meta: { color: Colors.muted }, error: { color: Colors.danger }, success: { color: Colors.basil },
   recipeName: { gap: 8 }, notes: { gap: 5 }, cancel: { marginLeft: "auto" }
 }));
