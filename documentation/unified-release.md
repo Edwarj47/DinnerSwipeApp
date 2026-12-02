@@ -173,6 +173,14 @@ Active jobs are resumed. Incompatible runtimes, reused build numbers, failed or
 ambiguous provider requests and unexpected channel mappings stop for review.
 No automatic paid fallback, signing change or duplicate deployment is permitted.
 
+Final receipts require a verified update ID for OTA, or a verified submission ID
+for native/embedded releases, plus the selected build, exact source and platform.
+An OTA receipt must not trigger a store submission just to obtain an ID. If only
+receipt generation fails, preserve the successful component artifacts and inspect
+the validator before retrying. Re-running an older GitHub run uses its original
+code, not a later fix. A local receipt reconstructed for diagnosis does not change
+that run's status or become the trusted baseline for future releases.
+
 VPS journals and verified database/media/environment backups remain private.
 Eligible failures roll back only affected images. A timeout is an unknown outcome;
 inspect the existing durable job before dispatching another release.

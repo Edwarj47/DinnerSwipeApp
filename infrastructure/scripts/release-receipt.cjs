@@ -1,6 +1,7 @@
 const fs = require("node:fs"),
   path = require("node:path");
 const { validateReceipt } = require("./release-plan.cjs");
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
 function receipt(plan, results) {
   const value = {
@@ -19,8 +20,11 @@ function receipt(plan, results) {
       result.status !== "verified" ||
       result.source !== plan.source ||
       result.platform !== platform ||
-      !result.buildId ||
-      !result.submissionId
+      !UUID.test(result.buildId || "") ||
+      !(result.mode === "ota"
+        ? UUID.test(result.updateId || "")
+        : ["native", "embedded"].includes(result.mode) &&
+          UUID.test(result.submissionId || ""))
     )
       throw Error(`Missing verified ${platform} release evidence`);
     value[platform] = plan.source;
@@ -49,7 +53,7 @@ if (require.main === module) {
     if (process.env.GITHUB_STEP_SUMMARY)
       fs.appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        "## Release Complete\n\nSelected VPS and mobile steps passed. Native uploads target TestFlight / Google Play internal testing only. Store processing, device acceptance, and public review remain separate.\n",
+        "## Release Complete\n\nSelected VPS and mobile steps passed. Compatible installed apps receive OTA updates; native uploads target TestFlight / Google Play internal testing only. Device acceptance and public store publication remain separate.\n",
       );
   } catch (error) {
     console.error(error.message);

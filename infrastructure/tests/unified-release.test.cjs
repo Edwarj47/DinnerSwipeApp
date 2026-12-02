@@ -246,6 +246,7 @@ test("partial mobile failures cannot advance the release baseline", () => {
       source: sha,
       platform: "ios",
       status: "verified",
+      mode: "embedded",
       buildId: id,
       submissionId: id,
     },
