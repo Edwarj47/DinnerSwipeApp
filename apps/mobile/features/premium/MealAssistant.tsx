@@ -1,7 +1,8 @@
 import * as Crypto from "expo-crypto";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { AppState, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { AppState, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardFormView } from "@/components/KeyboardFormView";
 import { Button } from "@/components/Button";
 import { SearchField } from "@/components/SearchField";
 import { Colors } from "@/components/theme";
@@ -185,7 +186,7 @@ export function MealAssistant({ voiceEnabled, onClose, onSaved, initialMealDate 
   if (rows && draft) return <MacroCalculator initialRows={rows} initialName={draft.name} initialMealLabel={draft.meal_label}
     initialMealDate={initialMealDate} onClose={onClose} onSaved={onSaved} />;
   return <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.backdrop}>
+    <KeyboardFormView style={styles.backdrop}>
       <View style={styles.sheet} accessibilityViewIsModal>
         <View style={styles.header}><Text style={styles.title}>{draft ? "Review meal" : "Describe a meal"}</Text>
           <Button label="" icon="close" accessibilityLabel="Close meal assistant" variant="quiet" onPress={onClose} /></View>
@@ -254,7 +255,7 @@ export function MealAssistant({ voiceEnabled, onClose, onSaved, initialMealDate 
           {offline ? <Text style={styles.error}>Connect to use the meal assistant.</Text> : null}
         </ScrollView>
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardFormView>
   </Modal>;
 }
 function message(reason: unknown) { return reason instanceof Error ? reason.message : "Unable to prepare meal."; }

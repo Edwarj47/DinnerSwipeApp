@@ -10,6 +10,7 @@ import { apiFetch } from "@/services/api";
 import { openTutorial } from "@/services/tutorial";
 import { AuthSessionContext } from "@/services/session";
 import { observeTutorialResponse } from "@/services/tutorialProgress";
+import { resetWorkoutMode, setWorkoutsEnabled, updateWorkoutPreferences, useWorkoutMode } from "@/services/workoutMode";
 
 const mockNavigate = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ navigate: mockNavigate }), usePathname: () => "/recipes" }));
@@ -17,12 +18,18 @@ jest.mock("@expo/vector-icons", () => ({ Ionicons: () => null }));
 jest.mock("@/components/BrandLogo", () => ({ BrandLogo: () => null }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@/services/api", () => ({ apiFetch: jest.fn() }));
+jest.mock("@/services/workoutMode", () => {
+  const actual = jest.requireActual("@/services/workoutMode");
+  return { ...actual, updateWorkoutPreferences: jest.fn(async patch => { actual.useWorkoutMode.setState(patch); }) };
+});
 const request = jest.mocked(apiFetch);
 let completed: boolean;
 let premium: boolean;
 let offline: boolean;
 beforeEach(() => {
   completed = false; premium = true; offline = false; mockNavigate.mockReset();
+  resetWorkoutMode("tutorial-owner"); setWorkoutsEnabled(true);
+  jest.mocked(updateWorkoutPreferences).mockClear();
   request.mockReset().mockImplementation(async (path, init) => {
     if (path.includes("subscription")) return { premium_active: premium };
     if (init?.method === "PATCH") {
@@ -50,6 +57,8 @@ test("first tour navigates to real controls, can collapse, and skips whole secti
     await screen.findByText("Explore Dinner Swipe");
     fireEvent.press(screen.getByLabelText("Explore all features"));
     fireEvent.press(screen.getByLabelText("Start tour"));
+    expect(mockNavigate).toHaveBeenLastCalledWith({ pathname: "/", params: { tour: expect.any(String) } });
+    fireEvent.press(screen.getByLabelText("Next tour step"));
     expect(mockNavigate).toHaveBeenLastCalledWith({ pathname: "/recipes", params: { mode: "library", tour: expect.any(String) } });
     fireEvent.press(screen.getByLabelText("Try it"));
     expect(screen.queryByTestId("tour-callout")).toBeNull();
@@ -139,7 +148,10 @@ test("default walkthrough recognizes only the current account's confirmed task a
   const screen = mount(0, "tutorial-owner");
   try {
     await screen.findByText("What would you like to do first?");
-    fireEvent.press(screen.getByLabelText("Start walkthrough"));
+    expect(screen.queryByLabelText("Start walkthrough")).toBeNull();
+    fireEvent.press(screen.getByLabelText("Plan meals"));
+    await waitFor(() => expect(mockNavigate).toHaveBeenLastCalledWith({ pathname: "/", params: { tour: expect.any(String) } }));
+    fireEvent.press(screen.getByLabelText("Next tour step"));
     expect(mockNavigate).toHaveBeenLastCalledWith({ pathname: "/", params: { replace_slot_id: "", replace_name: "", tour: expect.any(String) } });
     act(() => observeTutorialResponse("another-owner", "/api/v1/recipes/swipes", { method: "POST", body: JSON.stringify({ action: "add" }) }, { planned_slot_id: "slot" }));
     expect(screen.queryByText("Action saved")).toBeNull();
@@ -151,5 +163,42 @@ test("default walkthrough recognizes only the current account's confirmed task a
     await waitFor(() => expect(screen.queryByTestId("tour-toolbar")).toBeNull());
     act(() => openTutorial());
     expect(screen.getByLabelText("Resume: Plan meals")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Resume: Plan meals"));
+    await waitFor(() => expect(mockNavigate).toHaveBeenLastCalledWith({ pathname: "/week", params: { tour: expect.any(String) } }));
+  } finally { screen.close(); }
+});
+
+test("a workout choice starts immediately, switches modes, and introduces the experience control first", async () => {
+  const screen = mount(0, "tutorial-owner");
+  try {
+    await screen.findByLabelText("Plan workouts");
+    fireEvent.press(screen.getByLabelText("Plan workouts"));
+    await waitFor(() => expect(updateWorkoutPreferences).toHaveBeenCalledWith({ mode: "workouts" }));
+    await waitFor(() => expect(mockNavigate).toHaveBeenLastCalledWith({ pathname: "/", params: { tour: expect.any(String) } }));
+    expect(useWorkoutMode.getState().mode).toBe("workouts");
+    expect(screen.queryByText("Explore Dinner Swipe")).toBeNull();
+    fireEvent.press(screen.getByLabelText("Next tour step"));
+    expect(mockNavigate).toHaveBeenLastCalledWith({ pathname: "/recipes", params: { workout_view: "library", tour: expect.any(String) } });
+  } finally { screen.close(); }
+});
+
+test("the nutrition choice introduces mode switching before opening the macro tracker", async () => {
+  const screen = mount(0, "tutorial-owner");
+  try {
+    fireEvent.press(await screen.findByLabelText("Track nutrition"));
+    await waitFor(() => expect(mockNavigate).toHaveBeenLastCalledWith({ pathname: "/", params: { tour: expect.any(String) } }));
+    fireEvent.press(screen.getByLabelText("Next tour step"));
+    expect(mockNavigate).toHaveBeenLastCalledWith({ pathname: "/profile", params: expect.objectContaining({ section: "tracking", macro_view: "day" }) });
+  } finally { screen.close(); }
+});
+
+test("nutrition-only accounts do not see an unavailable experience selector", async () => {
+  setWorkoutsEnabled(false);
+  const screen = mount(0, "tutorial-owner");
+  try {
+    await screen.findByLabelText("Plan meals");
+    expect(screen.queryByLabelText("Plan workouts")).toBeNull();
+    fireEvent.press(screen.getByLabelText("Plan meals"));
+    await waitFor(() => expect(mockNavigate).toHaveBeenLastCalledWith({ pathname: "/", params: { replace_slot_id: "", replace_name: "", tour: expect.any(String) } }));
   } finally { screen.close(); }
 });

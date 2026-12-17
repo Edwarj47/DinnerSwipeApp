@@ -4,10 +4,16 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
+from uuid import UUID
 
 import pytest
+from appstoreserverlibrary.api_client import APIException
 from appstoreserverlibrary.models.Environment import Environment
-from appstoreserverlibrary.signed_data_verifier import SignedDataVerifier
+from appstoreserverlibrary.signed_data_verifier import (
+    SignedDataVerifier,
+    VerificationException,
+    VerificationStatus,
+)
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -361,7 +367,7 @@ def test_apple_official_verifier_rejects_unsigned_payload(
     monkeypatch: Any, store: Any, db_session: Any
 ) -> None:
     verifier = SignedDataVerifier([], False, Environment.SANDBOX, stores.APP_ID)
-    monkeypatch.setattr(stores, "apple_verifier", lambda: verifier)
+    monkeypatch.setattr(stores, "apple_verifier", lambda environment=None: verifier)
     with pytest.raises(HTTPException) as error:
         native.apple_notification(db_session, "eyJhbGciOiJub25lIn0.e30.")
     assert error.value.status_code == 400
@@ -476,7 +482,7 @@ def test_apple_current_status_not_client_transaction_expiry_controls_access(
         SimpleNamespace(lastTransactions=[current])
     ]
     monkeypatch.setattr(settings, "native_apple_product_id", "premium")
-    monkeypatch.setattr(stores, "apple_verifier", lambda: verifier)
+    monkeypatch.setattr(stores, "apple_verifier", lambda environment=None: verifier)
     monkeypatch.setattr(stores, "AppStoreServerAPIClient", lambda *args: api)
     monkeypatch.setattr(Path, "read_bytes", lambda self: b"fixture")
     assert stores.fetch_apple("old-transaction").valid_until is None
@@ -484,3 +490,238 @@ def test_apple_current_status_not_client_transaction_expiry_controls_access(
     assert stores.fetch_apple("old-transaction").valid_until is not None
     tx.revocationDate = 1
     assert stores.fetch_apple("old-transaction").valid_until is None
+
+
+def allow_billing_test(monkeypatch: Any, user: User) -> None:
+    monkeypatch.setattr(settings, "native_allow_test_purchases", True)
+    monkeypatch.setattr(settings, "native_billing_test_user_ids", [UUID(user.id)])
+
+
+def test_test_only_billing_is_scoped_to_verified_allowlisted_accounts(
+    store: Any, db_session: Any, monkeypatch: Any
+) -> None:
+    user, _, snapshot, fetch, ack = store
+    monkeypatch.setattr(settings, "native_billing_testing_only", True)
+    assert native.native_context(db_session, user)["google"]["enabled"] is False
+    with pytest.raises(HTTPException) as rejected:
+        native.verify_purchase(db_session, user, "google", snapshot.reference)
+    assert rejected.value.status_code == 403
+    fetch.assert_not_called()
+    allow_billing_test(monkeypatch, user)
+    assert native.native_context(db_session, user)["google"]["enabled"] is True
+    fetch.return_value = replace(snapshot, environment="Test")
+    assert native.verify_purchase(db_session, user, "google", snapshot.reference)["subscription"][
+        "premium_active"
+    ]
+    monkeypatch.setattr(settings, "native_billing_test_user_ids", [])
+    assert native.active_native_purchase(db_session, user) is None
+    user.email_verified = False
+    assert not native.billing_test_user(user)
+    assert ack.call_count == 1
+
+
+def test_test_only_mode_rejects_new_real_purchases_without_acknowledgement(
+    store: Any, db_session: Any, monkeypatch: Any
+) -> None:
+    user, _, snapshot, _, ack = store
+    allow_billing_test(monkeypatch, user)
+    monkeypatch.setattr(settings, "native_billing_testing_only", True)
+    with pytest.raises(HTTPException) as rejected:
+        native.verify_purchase(db_session, user, "google", snapshot.reference)
+    assert rejected.value.status_code == 400
+    assert db_session.query(NativePurchase).count() == 0
+    ack.assert_not_called()
+
+
+@pytest.mark.parametrize("environment", ["Test", "Sandbox", "Unknown"])
+def test_nonproduction_evidence_cannot_grant_access_to_normal_users(
+    store: Any, db_session: Any, monkeypatch: Any, environment: str
+) -> None:
+    user, _, snapshot, fetch, ack = store
+    monkeypatch.setattr(settings, "native_allow_test_purchases", True)
+    fetch.return_value = replace(snapshot, environment=environment)
+    with pytest.raises(HTTPException):
+        native.verify_purchase(db_session, user, "google", snapshot.reference)
+    assert db_session.query(NativePurchase).count() == 0
+    ack.assert_not_called()
+
+
+def test_apple_environment_is_an_explicit_routing_hint_not_an_entitlement(
+    store: Any, client: Any, auth_headers: Any, monkeypatch: Any
+) -> None:
+    user, account, snapshot, fetch, _ = store
+    allow_billing_test(monkeypatch, user)
+    fetch.return_value = replace(
+        snapshot,
+        provider="apple",
+        environment="Sandbox",
+        binding=account.apple_token,
+        ack_pending=False,
+    )
+    response = client.post(
+        "/api/v1/subscription/native/verify",
+        headers=auth_headers,
+        json={"provider": "apple", "reference": snapshot.reference, "environment": "Sandbox"},
+    )
+    assert response.status_code == 200
+    assert fetch.call_args_list[0].args == ("apple", snapshot.reference, "Sandbox")
+    assert fetch.call_args_list[1].args == ("apple", snapshot.reference, "Sandbox")
+    for provider, environment in [("google", "Sandbox"), ("apple", "LocalTesting")]:
+        assert (
+            client.post(
+                "/api/v1/subscription/native/verify",
+                headers=auth_headers,
+                json={"provider": provider, "reference": "fixture", "environment": environment},
+            ).status_code
+            == 422
+        )
+
+
+@pytest.fixture
+def apple_api(monkeypatch: Any, store: Any) -> Any:
+    _, account, _, _, _ = store
+    tx = SimpleNamespace(
+        originalTransactionId="original",
+        transactionId="current",
+        signedDate=1,
+        productId="premium",
+        bundleId=stores.APP_ID,
+        appAccountToken=account.apple_token,
+        revocationDate=None,
+        expiresDate=int((datetime.now(UTC) + timedelta(days=30)).timestamp() * 1000),
+    )
+    verifiers = {env: Mock() for env in ["Production", "Sandbox"]}
+    apis = {env: Mock() for env in verifiers}
+    for env, verifier in verifiers.items():
+        verifier.verify_and_decode_signed_transaction.return_value = tx
+        verifier.verify_and_decode_renewal_info.return_value = SimpleNamespace(
+            autoRenewStatus=1, gracePeriodExpiresDate=None
+        )
+        apis[env].get_transaction_info.return_value.signedTransactionInfo = "signed"
+        apis[env].get_all_subscription_statuses.return_value.data = [
+            SimpleNamespace(
+                lastTransactions=[
+                    SimpleNamespace(
+                        status=1, signedTransactionInfo="signed", signedRenewalInfo="renewal"
+                    )
+                ]
+            )
+        ]
+    monkeypatch.setattr(settings, "native_apple_product_id", "premium")
+    monkeypatch.setattr(settings, "native_apple_environment", "Production")
+    monkeypatch.setattr(
+        stores,
+        "apple_verifier",
+        lambda environment=None: verifiers[environment or settings.native_apple_environment],
+    )
+    monkeypatch.setattr(stores, "AppStoreServerAPIClient", lambda *args: apis[args[-1].value])
+    monkeypatch.setattr(Path, "read_bytes", lambda self: b"fixture")
+    return apis, verifiers, tx
+
+
+def test_explicit_sandbox_never_tries_production_and_is_disabled_by_default(
+    apple_api: Any, store: Any, monkeypatch: Any
+) -> None:
+    apis, _, _ = apple_api
+    user = store[0]
+    with pytest.raises(HTTPException):
+        stores.fetch_apple("fixture", "Sandbox")
+    apis["Sandbox"].get_transaction_info.assert_not_called()
+    allow_billing_test(monkeypatch, user)
+    monkeypatch.setattr(settings, "native_apple_sandbox_enabled", True)
+    assert stores.fetch_apple("fixture", "Sandbox").environment == "Sandbox"
+    apis["Production"].get_transaction_info.assert_not_called()
+
+
+def test_legacy_apple_environment_discovery_falls_back_only_on_documented_not_found(
+    apple_api: Any, store: Any, monkeypatch: Any
+) -> None:
+    apis, _, _ = apple_api
+    allow_billing_test(monkeypatch, store[0])
+    monkeypatch.setattr(settings, "native_apple_sandbox_enabled", True)
+    # The library's attrs stub differs from its custom runtime exception constructor.
+    api_error: Any = APIException
+    apis["Production"].get_transaction_info.side_effect = api_error(404, 4040010)
+    assert stores.fetch_apple("fixture").environment == "Sandbox"
+    apis["Sandbox"].get_transaction_info.assert_called_once()
+    apis["Sandbox"].get_transaction_info.reset_mock()
+    for error in [api_error(401), api_error(500), api_error(404, 4040005)]:
+        apis["Production"].get_transaction_info.side_effect = error
+        with pytest.raises(HTTPException) as rejected:
+            stores.fetch_apple("fixture")
+        assert rejected.value.status_code == 503
+    apis["Sandbox"].get_transaction_info.assert_not_called()
+
+
+def test_verified_sandbox_notification_keeps_its_environment_through_worker_refresh(
+    apple_api: Any, store: Any, db_session: Any, monkeypatch: Any
+) -> None:
+    _, verifiers, tx = apple_api
+    user, account, snapshot, fetch, _ = store
+    allow_billing_test(monkeypatch, user)
+    monkeypatch.setattr(settings, "native_apple_sandbox_enabled", True)
+    verifiers["Production"].verify_and_decode_notification.side_effect = VerificationException(
+        VerificationStatus.INVALID_ENVIRONMENT
+    )
+    verifiers["Sandbox"].verify_and_decode_notification.return_value = SimpleNamespace(
+        notificationUUID="sandbox-delivery", data=SimpleNamespace(signedTransactionInfo="signed")
+    )
+    fetch.return_value = replace(
+        snapshot,
+        provider="apple",
+        environment="Sandbox",
+        reference=tx.transactionId,
+        chain=tx.originalTransactionId,
+        binding=account.apple_token,
+        ack_pending=False,
+    )
+    assert native.apple_notification(db_session, "signed-notification") == "received"
+    assert native.apple_notification(db_session, "signed-notification") == "duplicate"
+    native.process_native_billing(db_session)
+    assert db_session.scalar(select(NativeBillingNotification)).status == "done"
+    assert all(call.args[2] == "Sandbox" for call in fetch.call_args_list)
+    assert db_session.scalar(select(NativePurchase)).environment == "Sandbox"
+    assert native.active_native_purchase(db_session, user)
+
+
+def test_apple_signature_failures_never_trigger_environment_fallback(
+    apple_api: Any, store: Any, db_session: Any, monkeypatch: Any
+) -> None:
+    _, verifiers, _ = apple_api
+    allow_billing_test(monkeypatch, store[0])
+    monkeypatch.setattr(settings, "native_apple_sandbox_enabled", True)
+    verifiers["Production"].verify_and_decode_notification.side_effect = VerificationException(
+        VerificationStatus.INVALID_CERTIFICATE
+    )
+    with pytest.raises(HTTPException):
+        native.apple_notification(db_session, "not-trusted")
+    verifiers["Sandbox"].verify_and_decode_notification.assert_not_called()
+    assert db_session.query(NativeBillingNotification).count() == 0
+
+
+def test_linked_tokens_cannot_supersede_a_purchase_from_another_environment(
+    store: Any, db_session: Any, monkeypatch: Any
+) -> None:
+    user, _, snapshot, fetch, ack = store
+    allow_billing_test(monkeypatch, user)
+    fetch.return_value = replace(snapshot, environment="Test", linked="production-token")
+    monkeypatch.setattr(stores, "fetch_google", lambda reference: snapshot)
+    with pytest.raises(HTTPException) as rejected:
+        native.verify_purchase(db_session, user, "google", snapshot.reference)
+    assert rejected.value.status_code == 409
+    assert db_session.query(NativePurchase).count() == 0
+    ack.assert_not_called()
+
+
+def test_legacy_apple_notification_references_remain_processable(
+    store: Any, db_session: Any
+) -> None:
+    _, account, snapshot, fetch, _ = store
+    fetch.return_value = replace(
+        snapshot, provider="apple", binding=account.apple_token, ack_pending=False
+    )
+    native.enqueue_notification(db_session, "apple", "legacy-delivery", snapshot.reference)
+    native.process_native_billing(db_session)
+    assert fetch.call_args_list[0].args == ("apple", snapshot.reference, None)
+    assert fetch.call_args_list[1].args == ("apple", snapshot.reference, "Production")
+    assert db_session.scalar(select(NativeBillingNotification)).status == "done"

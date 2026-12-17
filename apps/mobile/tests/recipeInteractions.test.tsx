@@ -31,6 +31,7 @@ const recipe: Recipe = {
 function mount(element: React.ReactElement, preferences: Record<string, unknown> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } } });
   client.setQueryData(["profile"], { notification_preferences: preferences });
+  client.setQueryData(["household"], { id: "personal", is_personal: true });
   const screen = render(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
   return { ...screen, rerenderElement: (element: React.ReactElement) => screen.rerender(<QueryClientProvider client={client}>{element}</QueryClientProvider>), close: () => { screen.unmount(); client.clear(); } };
 }

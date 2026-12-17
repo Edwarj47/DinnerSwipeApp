@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-from appstoreserverlibrary.api_client import AppStoreServerAPIClient
+from appstoreserverlibrary.api_client import APIException, AppStoreServerAPIClient
 from appstoreserverlibrary.models.Environment import Environment
 from appstoreserverlibrary.signed_data_verifier import SignedDataVerifier
 from cryptography.fernet import Fernet
@@ -87,12 +87,24 @@ def require_configured(provider: str) -> None:
         raise HTTPException(503, "This store's subscription billing is not configured.")
 
 
-def apple_verifier() -> SignedDataVerifier:
+def apple_environment(environment: str | None = None) -> str:
+    selected = environment or settings.native_apple_environment
+    allowed = {settings.native_apple_environment}
+    if settings.native_allow_test_purchases and settings.native_apple_sandbox_enabled:
+        allowed.add("Sandbox")
+    if selected not in allowed or (
+        selected == "Sandbox" and not settings.native_allow_test_purchases
+    ):
+        raise HTTPException(400, "This store environment is not enabled.")
+    return selected
+
+
+def apple_verifier(environment: str | None = None) -> SignedDataVerifier:
     require_configured("apple")
     return SignedDataVerifier(
         [Path(p).read_bytes() for p in settings.native_apple_root_certificates],
         True,
-        Environment(settings.native_apple_environment),
+        Environment(apple_environment(environment)),
         APP_ID,
         settings.native_apple_app_id,
     )
@@ -110,18 +122,31 @@ def _iso(value: str | None) -> datetime | None:
     )
 
 
-def fetch_apple(reference: str) -> StoreSnapshot:
+def fetch_apple(reference: str, environment: str | None = None) -> StoreSnapshot:
     require_configured("apple")
+    selected = apple_environment(environment)
     try:
-        verifier = apple_verifier()
+        verifier = apple_verifier(selected)
         client = AppStoreServerAPIClient(
             Path(settings.native_apple_private_key_path).read_bytes(),
             settings.native_apple_key_id,
             settings.native_apple_issuer_id,
             APP_ID,
-            Environment(settings.native_apple_environment),
+            Environment(selected),
         )
-        result = client.get_transaction_info(reference)
+        try:
+            result = client.get_transaction_info(reference)
+        except APIException as exc:
+            # Apple documents only this error as an environment-discovery fallback.
+            if (
+                environment is None
+                and selected == "Production"
+                and settings.native_allow_test_purchases
+                and settings.native_apple_sandbox_enabled
+                and exc.raw_api_error == 4040010
+            ):
+                return fetch_apple(reference, "Sandbox")
+            raise
         if not result.signedTransactionInfo:
             raise ValueError("Missing signed transaction")
         initial = verifier.verify_and_decode_signed_transaction(result.signedTransactionInfo)
@@ -157,7 +182,7 @@ def fetch_apple(reference: str) -> StoreSnapshot:
             valid = None
         return StoreSnapshot(
             "apple",
-            settings.native_apple_environment,
+            selected,
             tx.productId,
             tx.originalTransactionId,
             tx.transactionId,
@@ -261,12 +286,16 @@ def acknowledge_google(reference: str, product: str) -> None:
     )
 
 
-def fetch_store(provider: str, reference: str) -> StoreSnapshot:
+def fetch_store(provider: str, reference: str, environment: str | None = None) -> StoreSnapshot:
     if provider == "apple":
-        return fetch_apple(reference)
-    if provider == "google":
-        return fetch_google(reference)
-    raise HTTPException(400, "Unknown store.")
+        snapshot = fetch_apple(reference, environment)
+    elif provider == "google":
+        snapshot = fetch_google(reference)
+    else:
+        raise HTTPException(400, "Unknown store.")
+    if environment is not None and snapshot.environment != environment:
+        raise HTTPException(400, "Store verification returned a different environment.")
+    return snapshot
 
 
 def verify_google_push(authorization: str | None) -> None:

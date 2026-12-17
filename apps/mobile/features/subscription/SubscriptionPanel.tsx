@@ -1,6 +1,6 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Text, View } from "react-native";
-import { Button } from "@/components/Button";
+import { VerificationEmailButton } from "@/features/settings/VerificationEmailButton";
 import { useThemeColors } from "@/components/theme";
 import { apiFetch } from "@/services/api";
 import { PremiumStatus } from "@/services/types";
@@ -11,7 +11,6 @@ export function SubscriptionPanel() {
   const subscription = useQuery({ queryKey: ["subscription-status"],
     queryFn: () => apiFetch<PremiumStatus>("/api/v1/subscription/status"), retry: false });
   const status = subscription.isError ? undefined : subscription.data;
-  const resend = useMutation({ mutationFn: () => apiFetch<{ sent: boolean }>("/api/v1/auth/resend-verification", { method: "POST" }) });
   return <View style={{ gap: 10, marginVertical: 12 }}>
     <Text style={{ color: colors.ink }}>Basic FREE</Text>
     <Text style={{ color: colors.muted }}>Recipe saving, weekly plans, groceries and group voting.</Text>
@@ -24,11 +23,9 @@ export function SubscriptionPanel() {
       <Text style={{ color: colors.muted }}>No card. No automatic charge.</Text>
       {status.welcome_requires_verification ? <>
         <Text style={{ color: colors.muted }}>Verify your email to start your complimentary month.</Text>
-        <Button label="Resend verification email" icon="mail" disabled={resend.isPending} onPress={() => resend.mutate()} />
+        <VerificationEmailButton label="Resend verification email" />
       </> : <Text style={{ color: colors.muted }}>Your complimentary access is being prepared.</Text>}
     </View> : null}
-    {resend.isSuccess ? <Text accessibilityLiveRegion="polite" style={{ color: colors.muted }}>{resend.data.sent ? "Verification email sent." : "Email not sent. Try again or contact support."}</Text> : null}
-    {resend.isError ? <Text accessibilityRole="alert" style={{ color: colors.danger }}>{resend.error instanceof Error ? resend.error.message : "Unable to send verification email."}</Text> : null}
     <PremiumPurchaseActions status={status} />
     {subscription.isError ? <Text accessibilityRole="alert" style={{ color: colors.danger }}>Unable to check Premium access.</Text> : null}
   </View>;

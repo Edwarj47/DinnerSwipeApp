@@ -23,6 +23,7 @@ import { Recipe } from "@/services/types";
 import { usePlannerStore } from "@/stores/plannerStore";
 import { useMeasurementUnits } from "@/services/measurementPreferences";
 import { ingredientWeightNote } from "@/services/weightUnits";
+import { useSpace } from "@/features/groups/useSpace";
 import { RecipeNutritionPanel } from "./RecipeNutritionPanel";
 import { RecipePhotoEditor } from "./RecipePhotoEditor";
 import { ManualRecipePanel } from "./ManualRecipePanel";
@@ -43,6 +44,8 @@ export function RecipeDetailSheet({ recipe: originalRecipe, visible, onClose, on
   const Colors = useThemeColors();
   const weightUnit = useMeasurementUnits().ingredient_weight;
   const queryClient = useQueryClient();
+  const ownPlanning = Boolean(visible && originalRecipe && !onAction && !planningAction);
+  const space = useSpace(ownPlanning);
   const [savedRecipe, setSavedRecipe] = useState<{ sourceId: string; recipe: Recipe } | null>(null);
   const recipe = savedRecipe && savedRecipe.sourceId === originalRecipe?.id ? savedRecipe.recipe : originalRecipe;
   const [editing, setEditing] = useState(false);
@@ -81,23 +84,35 @@ export function RecipeDetailSheet({ recipe: originalRecipe, visible, onClose, on
     [onClose]
   );
   const actionMutation = useMutation({
-    mutationFn: (payload: { recipe_id: string; action: "add" | "favorite" | "hide"; request_id: string }) =>
-      apiFetch("/api/v1/recipes/swipes", { method: "POST", body: JSON.stringify({ ...payload, session_id: sessionId }) }),
+    mutationFn: async (payload: { recipe_id: string; action: "add" | "favorite" | "hide"; request_id?: string; groupId?: string; proposing?: boolean; share?: boolean }) => {
+      if (payload.action === "add" && payload.groupId) {
+        if (payload.share) await apiFetch(`/api/v1/households/${payload.groupId}/recipes`, {
+          method: "POST", body: JSON.stringify({ recipe_id: payload.recipe_id })
+        });
+        return apiFetch(`/api/v1/households/${payload.groupId}/${payload.proposing ? "proposals" : "weekly-plans/current/slots"}`, {
+          method: "POST", body: JSON.stringify({ recipe_id: payload.recipe_id })
+        });
+      }
+      return apiFetch("/api/v1/recipes/swipes", { method: "POST", body: JSON.stringify({ recipe_id: payload.recipe_id, action: payload.action, request_id: payload.request_id, session_id: sessionId }) });
+    },
     onSuccess: async (_result, variables) => {
       if (current.current.visible && current.current.id === variables.recipe_id) {
-        setStatus(variables.action === "add" ? "Added to This Week." : variables.action === "favorite" ? "Saved to favorites." : "Recipe hidden.");
+        setStatus(variables.action === "add" ? variables.groupId ? variables.proposing ? "Recipe proposed to the group." : "Added to the group week." : "Added to This Week." : variables.action === "favorite" ? "Saved to favorites." : "Recipe hidden.");
       }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["weekly-plan"] }),
         queryClient.invalidateQueries({ queryKey: ["recipes"] }),
-        queryClient.invalidateQueries({ queryKey: ["grocery"] })
+        queryClient.invalidateQueries({ queryKey: ["grocery"] }),
+        queryClient.invalidateQueries({ queryKey: ["group-proposals"] }),
+        queryClient.invalidateQueries({ queryKey: ["group-library"] }),
+        queryClient.invalidateQueries({ queryKey: ["group-recipe-options"] })
       ]);
       if (variables.action === "hide" && current.current.visible && current.current.id === variables.recipe_id) {
         onClose();
       }
     },
     onMutate: () => setStatus(""),
-    onError: (_error, payload) => { setStatus(""); removeChoice(payload.request_id); }
+    onError: (_error, payload) => { setStatus(""); if (payload.request_id) removeChoice(payload.request_id); }
   });
 
   if (!recipe) return null;
@@ -113,6 +128,13 @@ export function RecipeDetailSheet({ recipe: originalRecipe, visible, onClose, on
       return;
     }
     if (actionMutation.isPending) return;
+    if (kind === "add") {
+      if (!space.group?.id || space.isError) return;
+      if (space.groupId) {
+        actionMutation.mutate({ recipe_id: recipe.id, action: kind, groupId: space.groupId, proposing: !space.canManage });
+        return;
+      }
+    }
     const requestId = addSwipe({ recipe, action: kind });
     actionMutation.mutate({ recipe_id: recipe.id, action: kind, request_id: requestId });
   }
@@ -131,7 +153,7 @@ export function RecipeDetailSheet({ recipe: originalRecipe, visible, onClose, on
             <Ionicons name="close" size={24} color={Colors.ink} />
           </Pressable>
           {status ? <Text accessibilityLiveRegion="polite" style={[styles.status, styles.notice]}>{status}</Text> : null}
-          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
             {editing ? <>
               <ManualRecipePanel key={recipe.id} initialRecipe={recipe} onCancel={() => setEditing(false)} onSaved={updated => {
                 if (applyUpdated(updated)) { setEditing(false); setStatus(recipe.can_edit ? "Recipe updated." : "Recipe copy saved."); }
@@ -164,12 +186,12 @@ export function RecipeDetailSheet({ recipe: originalRecipe, visible, onClose, on
               <Text style={styles.actionTitle}>Choose</Text>
               <View style={styles.actionGrid}>
                 <ActionTile
-                  title={planningAction?.label ?? "Plan it"}
-                  subtitle={planningAction ? "for this group" : "add to this week"}
+                  title={planningAction?.label ?? (ownPlanning && space.groupId ? space.canManage ? "Plan for group" : "Propose recipe" : "Plan it")}
+                  subtitle={planningAction ? "for this group" : ownPlanning && space.groupId ? space.group?.name ?? "for this group" : "add to this week"}
                   icon="add-circle"
                   tone="primary"
                   onPress={() => planningAction ? planningAction.onPress() : doAction("add")}
-                  disabled={actionMutation.isPending || planningAction?.busy}
+                  disabled={actionMutation.isPending || planningAction?.busy || (ownPlanning && (!space.group?.id || space.isError))}
                 />
                 {onAction ? (
                   <ActionTile
@@ -196,8 +218,16 @@ export function RecipeDetailSheet({ recipe: originalRecipe, visible, onClose, on
                   disabled={actionMutation.isPending}
                 />
               </View>
+              {ownPlanning && space.isError ? <Text accessibilityRole="alert" style={styles.error}>Couldn't load your planning group. Try again.</Text> : null}
+              {ownPlanning && space.isError ? <Button label="Retry planning group" icon="refresh" onPress={() => { void space.refetch(); }} /> : null}
               {actionMutation.isPending ? <Text accessibilityLiveRegion="polite" style={styles.status}>Saving choice...</Text> : null}
               {actionMutation.error && actionMutation.variables?.recipe_id === recipe.id ? <Text accessibilityRole="alert" style={styles.error}>{actionMutation.error instanceof Error ? actionMutation.error.message : "Unable to save choice."}</Text> : null}
+              {ownPlanning && recipe.can_edit && space.groupId && actionMutation.variables?.groupId === space.groupId &&
+                actionMutation.variables.recipe_id === recipe.id && actionMutation.isError && (actionMutation.error as { status?: number }).status === 404 ? <>
+                  <Text style={styles.description}>Share this recipe with {space.group?.name} before planning it there.</Text>
+                  <Button label={space.canManage ? "Share and plan" : "Share and propose"} icon="share-social-outline"
+                    onPress={() => actionMutation.mutate({ recipe_id: recipe.id, action: "add", groupId: space.groupId, proposing: !space.canManage, share: true })} />
+                </> : null}
             </View>
             {planningAction?.error ? <Text accessibilityRole="alert" style={styles.error}>{planningAction.error}</Text> : null}</> : null}
             <RecipeSection title="Ingredients">

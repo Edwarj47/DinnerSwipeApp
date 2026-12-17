@@ -32,7 +32,9 @@ def verify(
             ("native-verify:global-hour", 600, 3600),
         ]
     )
-    return native_billing.verify_purchase(db, user, payload.provider, payload.reference)
+    return native_billing.verify_purchase(
+        db, user, payload.provider, payload.reference, payload.environment
+    )
 
 
 @router.post("/apple/notifications")

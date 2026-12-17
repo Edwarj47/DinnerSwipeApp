@@ -2,6 +2,7 @@ from app.models.entities import User
 
 DEFAULT_GROUP_KEY = "default_household_id"
 DISPLAY_NAME_KEY = "display_name"
+STARTER_RECIPES_KEY = "include_starter_recipes"
 
 
 def display_name(user: User) -> str | None:

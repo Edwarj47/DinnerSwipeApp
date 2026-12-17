@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BottomSheetModal } from "@/components/BottomSheetModal";
 import { SearchField } from "@/components/SearchField";
 import { useThemeColors, useThemedStyles, ThemeColors } from "@/components/theme";
@@ -22,18 +22,19 @@ export function SpaceSelector({ label = "Planning for", purpose = "switch" }: { 
   const matches = groupList.filter(g => (g.is_personal ? "Personal" : g.name).toLowerCase().includes(search.toLowerCase()));
   const selected = purpose === "default" ? groupList.find(group => group.is_default) ?? space.group : space.group;
   const selectedName = selected?.is_personal ? "Personal" : selected?.name ?? "Choose a group";
+  function close() { Keyboard.dismiss(); setOpen(false); }
   const change = useMutation({ mutationFn: (id: string) => apiFetch<Household>(`/api/v1/households/${id}/${purpose}`, { method: "POST" }),
-    onSuccess: async group => { await applyGroupChange(client, group); setOpen(false); setSearch(""); } });
+    onSuccess: async group => { await applyGroupChange(client, group); close(); setSearch(""); } });
   return <>
     <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${selectedName}`} disabled={space.isLoading || change.isPending || (purpose === "default" && groups.isLoading)} onPress={() => setOpen(true)} style={styles.selector}>
       <Ionicons name={selected?.is_personal ? "home-outline" : "people-outline"} size={20} color={Colors.basil} />
       <View style={styles.copy}><Text style={styles.label}>{label}</Text><Text style={styles.name}>{selectedName}</Text></View>
       <Ionicons name="chevron-down" size={20} color={Colors.muted} />
     </Pressable>
-    <BottomSheetModal visible={open} sheetStyle={styles.sheet} onRequestClose={() => { if (!change.isPending) setOpen(false); }}>
-        <View style={styles.header}><Text style={styles.title}>Choose a group</Text><Pressable accessibilityRole="button" accessibilityLabel="Close group selection" disabled={change.isPending} onPress={() => setOpen(false)} style={styles.icon}><Ionicons name="close" size={24} color={Colors.ink} /></Pressable></View>
+    <BottomSheetModal visible={open} sheetStyle={styles.sheet} onRequestClose={() => { if (!change.isPending) close(); }}>
+        <View style={styles.header}><Text style={styles.title}>Choose a group</Text><Pressable accessibilityRole="button" accessibilityLabel="Close group selection" disabled={change.isPending} onPress={close} style={styles.icon}><Ionicons name="close" size={24} color={Colors.ink} /></Pressable></View>
         <SearchField accessibilityLabel="Search groups" placeholder="Search groups" value={search} onChangeText={setSearch} editable={!change.isPending} />
-        <ScrollView keyboardShouldPersistTaps="handled" style={styles.list}>
+        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={styles.list}>
           {matches.map(g => <Pressable key={g.id} accessibilityRole="radio" accessibilityLabel={g.is_personal ? "Personal" : g.name} accessibilityState={{ checked: g.id === selected?.id }} aria-checked={g.id === selected?.id} disabled={change.isPending} onPress={() => change.mutate(g.id)} style={styles.row}>
             <Ionicons name={g.is_personal ? "home-outline" : "people-outline"} size={22} color={Colors.basil} />
             <View style={styles.copy}><Text style={styles.name}>{g.is_personal ? "Personal" : g.name}</Text><Text style={styles.label}>{g.is_personal ? "Private" : g.current_user_role === "owner" ? "Owner" : "Member"}</Text></View>

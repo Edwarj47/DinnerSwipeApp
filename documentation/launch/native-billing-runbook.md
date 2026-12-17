@@ -52,6 +52,9 @@ client-supplied price, tier, expiry or premium flag as entitlement evidence.
 | `NATIVE_APPLE_PRIVATE_KEY_PATH` | Mounted Apple private key, never a mobile/public variable |
 | `NATIVE_APPLE_ROOT_CERTIFICATES` | JSON list of mounted, independently obtained trusted Apple root certificate files |
 | `NATIVE_ALLOW_TEST_PURCHASES` | Explicit test allowance, off by default; never silently grant production access from sandbox evidence |
+| `NATIVE_BILLING_TESTING_ONLY` | Restrict context/verification to designated verified test accounts and reject new real-money grants during controlled acceptance |
+| `NATIVE_BILLING_TEST_USER_IDS` | JSON list of Dinner Swipe user UUIDs permitted to receive Test/Sandbox entitlements; empty fails closed |
+| `NATIVE_APPLE_SANDBOX_ENABLED` | Explicitly permit verified Sandbox routing alongside the default environment; also requires test allowance and account allowlist |
 | `NATIVE_VERIFICATION_LEASE_HOURS` | Bounded verification freshness, default 24 hours, max 72 |
 | `NATIVE_NOTIFICATION_REQUESTS_PER_MINUTE` | Per-provider global/IP delivery budget, default 120; throttled store events must retry |
 | `NATIVE_RECONCILE_BATCH`, `NATIVE_RECONCILE_BUDGET_SECONDS` | Bounded worker batches and between-job time budget; not a hard cancellation of an already running provider request |
@@ -132,12 +135,41 @@ Notifications V2 at:
 The verifier checks Apple's signed evidence, bundle, environment and current
 subscription state. It does not accept a decoded but unverified client receipt.
 
-The current backend selects one explicit Apple environment. TestFlight purchases
-need the appropriate sandbox verification setup and explicit test allowance; do not
-mix production and sandbox evidence or merely flip an environment on an established
-live customer service. Use a separately planned test deployment or complete the
-environment architecture review before mixed-environment acceptance. A final
-production deployment must not leave sandbox acceptance enabled unintentionally.
+The December 15 private preparation is recorded in
+[Store Subscription Setup](store-setup-current.md#private-server-preparation).
+The key and Apple G2/G3 roots are readable through the existing read-only mount;
+they are not referenced by live settings. A Sandbox history query authenticated,
+but that is not a notification-delivery or purchase/restoration test. Production
+history returned401. Apple staff documents that production API access is withheld
+until a production release; retain explicit Sandbox routing for pre-release
+acceptance rather than treating every authentication error as an environment hint.
+
+The consolidated, unreleased implementation preserves an explicit default Apple
+environment and can separately permit Sandbox. The device may send `environmentIOS`
+as a routing hint; it never substitutes for the official SDK's signature, bundle,
+app-ID and environment verification. For older clients without a hint, production
+lookup falls back only on Apple's documented `4040010` error and only when Sandbox
+is explicitly allowed. Authentication, certificate and general provider failures
+never trigger that fallback. Explicit Sandbox routing avoids depending on production
+API access before the app's first public release.
+
+Notification fallback is limited to the official verifier's environment-mismatch
+status. The verified environment stays encrypted with the queued reference and is
+reused by worker reconciliation; purchase records already keep environment separate.
+Existing encrypted references remain readable without a schema migration.
+
+For controlled acceptance, use test allowance, a nonempty test-user UUID allowlist
+and testing-only mode together. Nonlisted users cannot enter purchase verification;
+Test/Sandbox evidence cannot grant them Premium even through notifications. Removing
+an account from the allowlist stops its test entitlement. Existing real subscriptions
+remain separate. These controls cannot prevent a store from charging a real payment
+method: Google accounts must still be license testers using test instruments. Do not
+enable these settings in live services without scoped approval and backups.
+
+Include the dedicated Dinner Swipe review account in the test UUID allowlist when
+Apple's reviewers need Sandbox purchase/restoration. Store license/sandbox account
+membership and the Dinner Swipe user UUID are different identities. Keep the
+review login private in App Review notes, not in public documentation or source.
 
 Configure EAS signing only after the owner approves credential actions. Produce
 the new runtime's signed iOS archive, upload to App Store Connect and assign it to

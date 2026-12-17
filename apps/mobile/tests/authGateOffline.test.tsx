@@ -8,7 +8,7 @@ import { deviceOffline, setDeviceOffline } from "@/services/offlineStore";
 import { usePathname } from "expo-router";
 
 jest.mock("@expo/vector-icons", () => ({ Ionicons: () => null }));
-jest.mock("expo-router", () => ({ usePathname: jest.fn(() => "/"), Link: () => null }));
+jest.mock("expo-router", () => ({ usePathname: jest.fn(() => "/"), useGlobalSearchParams: () => ({}), useRouter: () => ({ replace: jest.fn() }), Link: () => null }));
 jest.mock("expo-status-bar", () => ({ StatusBar: ({ style }: { style: string }) => {
   const { Text } = jest.requireActual("react-native");
   return <Text testID="auth-status-bar">{style}</Text>;

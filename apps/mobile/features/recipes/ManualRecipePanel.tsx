@@ -1,13 +1,14 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { Keyboard, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { Button } from "@/components/Button";
 import { useTransientMessage } from "@/components/useTransientMessage";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { useThemedStyles, ThemeColors } from "@/components/theme";
 import { apiFetch } from "@/services/api";
-import { Recipe } from "@/services/types";
+import { Recipe, UserProfile } from "@/services/types";
+import { CUSTOM_DIFFICULTY, DEFAULT_DIFFICULTIES, difficultyOptions } from "@/services/recipeDifficulties";
 import { normalizeRecipeCategory, recipeCategoryOptions } from "@/services/mealCategories";
 import { MacroChoice } from "@/features/premium/MacroChoice";
 import { AiRecipeJob } from "./aiRecipeTypes";
@@ -34,12 +35,17 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
   const styles = useThemedStyles(createStyles);
   const draft = initialDraft?.draft;
   const queryClient = useQueryClient();
+  const profile = useQuery<UserProfile>({ queryKey: ["profile"], queryFn: () => apiFetch("/api/v1/profile"), staleTime: 30_000 });
   const initial = initialRecipe ?? draft;
+  const initialDifficulty = initial?.difficulty ?? "easy";
+  const initiallyCustom = !DEFAULT_DIFFICULTIES.includes(initialDifficulty);
   const [name, setName] = useState(initial?.name ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [photoUrl, setPhotoUrl] = useState(initialRecipe?.photo_url ?? "");
   const [mealType, setMealType] = useState(() => normalizeRecipeCategory(initial?.meal_type));
-  const [difficulty, setDifficulty] = useState(initial?.difficulty ?? "easy");
+  const [difficulty, setDifficulty] = useState(initialDifficulty);
+  const [customDifficultySelected, setCustomDifficultySelected] = useState(initiallyCustom);
+  const [customDifficulty, setCustomDifficulty] = useState(initiallyCustom ? initialDifficulty : "");
   const [servings, setServings] = useState(String(initial?.servings ?? 4));
   const [prepMinutes, setPrepMinutes] = useState(initial?.prep_minutes != null ? String(initial.prep_minutes) : "");
   const [cookMinutes, setCookMinutes] = useState(initial?.cook_minutes != null ? String(initial.cook_minutes) : "");
@@ -62,6 +68,8 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
   const instructionRows = splitLines(instructions);
   const validServings = Number.isInteger(Number(servings)) && Number(servings) >= 1 && Number(servings) <= 30;
   const hasRequiredFields = name.trim().length > 1 && validServings;
+  const difficultyValue = customDifficultySelected ? customDifficulty.trim() : difficulty;
+  const validDifficulty = difficultyValue.length > 0 && difficultyValue.length <= 32;
   const targetRecipe = savedRecipe ?? initialRecipe;
   const editingOwned = Boolean(targetRecipe?.can_edit);
   const validTiming = [prepMinutes, cookMinutes].every(value => !value.trim() ||
@@ -94,7 +102,7 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
           prep_minutes: prepMinutes.trim() ? Number(prepMinutes) : null,
           cook_minutes: cookMinutes.trim() ? Number(cookMinutes) : null,
           total_minutes: totalMinutes,
-          difficulty,
+          difficulty: difficultyValue,
           meal_type: mealType,
           cuisine: targetRecipe?.cuisine ?? null,
           source_url: sourceUrl || null,
@@ -164,6 +172,8 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
     setPhotoUrl("");
     setMealType("dinner");
     setDifficulty("easy");
+    setCustomDifficultySelected(false);
+    setCustomDifficulty("");
     setServings("4");
     setPrepMinutes("");
     setCookMinutes("");
@@ -184,7 +194,7 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
   function save() {
     if (saveDisabled || saving.current) return;
     setSaveAttempted(true);
-    if (!hasRequiredFields || !validTiming || (totalMinutes ?? 0) > 1440) return;
+    if (!hasRequiredFields || !validDifficulty || !validTiming || (totalMinutes ?? 0) > 1440) return;
     saving.current = true;
     create.mutate();
   }
@@ -212,10 +222,20 @@ export function ManualRecipePanel({ initialDraft, initialRecipe, onSaved, onCanc
       </> : null}
       <Text style={styles.fieldLabel}>Meal type</Text>
       <MacroChoice label="Meal type" value={mealType} onChange={setMealType} options={recipeCategoryOptions(mealType)} disabled={create.isPending} />
+      <Text style={styles.fieldLabel}>Difficulty</Text>
+      <MacroChoice label="Difficulty" value={customDifficultySelected ? CUSTOM_DIFFICULTY : difficulty} onChange={value => {
+        setCustomDifficultySelected(value === CUSTOM_DIFFICULTY);
+        if (value !== CUSTOM_DIFFICULTY) setDifficulty(value);
+      }} options={difficultyOptions(profile.data)} disabled={create.isPending} />
+      {customDifficultySelected ? <>
+        <Text style={styles.fieldLabel}>Custom difficulty</Text>
+        <TextInput accessibilityLabel="Custom difficulty" placeholder="Enter difficulty" value={customDifficulty} onChangeText={setCustomDifficulty}
+          maxLength={32} editable={!create.isPending} returnKeyType="done" onSubmitEditing={Keyboard.dismiss} style={styles.input} />
+        {saveAttempted && !validDifficulty ? <Text accessibilityRole="alert" style={styles.warning}>Use 1-32 characters.</Text> : null}
+      </> : null}
       <View style={styles.grid}>
         {([
           ["Servings", servings, setServings, true],
-          ["Difficulty", difficulty, setDifficulty, false],
           ["Prep minutes", prepMinutes, (value: string) => { setTimingEdited(true); setPrepMinutes(value); }, true],
           ["Cook minutes", cookMinutes, (value: string) => { setTimingEdited(true); setCookMinutes(value); }, true]
         ] as const).map(([label, value, setter, numeric]) => <View key={label} style={styles.gridInput}>

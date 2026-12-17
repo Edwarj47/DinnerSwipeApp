@@ -1,9 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, ViewInstance, ScrollViewInstance } from "react-native";
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, ViewInstance, ScrollViewInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button } from "@/components/Button";
+import { KeyboardFormView } from "@/components/KeyboardFormView";
 import { Colors, shadow } from "@/components/theme";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { HouseholdPanel } from "@/features/groups/HouseholdPanel";
@@ -49,7 +50,7 @@ export function SettingsMenuProvider({ children }: { children: ReactNode }) {
   return <SettingsContext.Provider value={{ open: request !== null, close, invitePremium: () => { if (!premium) setUpgrade(true); } }}>
     {children}
     <Modal visible={request !== null} transparent animationType="fade" onRequestClose={close}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.backdrop}>
+      <KeyboardFormView active={request !== null} style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="Dismiss settings" onPress={close} />
         <SafeAreaView edges={["top", "bottom"]} style={styles.safe} pointerEvents="box-none">
           <View accessibilityViewIsModal style={styles.sheet}>
@@ -60,7 +61,7 @@ export function SettingsMenuProvider({ children }: { children: ReactNode }) {
               { label: "User settings", value: "user" },
               { label: "Group settings", value: "group" }
             ]} />
-            <TourScrollContext.Provider value={reveal}><ScrollView ref={scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={Platform.OS === "web"} style={styles.scroll} contentContainerStyle={styles.body}>
+            <TourScrollContext.Provider value={reveal}><ScrollView ref={scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={Platform.OS === "web"} style={styles.scroll} contentContainerStyle={styles.body}>
               <View ref={content} collapsable={false} key={visit}>
                 {request ? tab === "user" ? <UserSettingsPanel initialSection={request.section} initialFocus={request.focus} initialResetToken={request.resetToken} onExit={close} />
                   : <TourTarget id="groups"><HouseholdPanel initialView={request.groupView} /></TourTarget> : null}
@@ -68,7 +69,7 @@ export function SettingsMenuProvider({ children }: { children: ReactNode }) {
             </ScrollView></TourScrollContext.Provider>
           </View>
         </SafeAreaView>
-      </KeyboardAvoidingView>
+      </KeyboardFormView>
     </Modal>
     <Modal visible={upgrade && !premium} transparent animationType="fade" onRequestClose={() => setUpgrade(false)}>
       <View style={styles.upgradeBackdrop}>

@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/services/api";
 import { Household } from "@/services/types";
 
-export function useSpace() {
-  const query = useQuery<Household>({ queryKey: ["household"], queryFn: () => apiFetch<Household>("/api/v1/households/current"), refetchInterval: 30_000 });
+export function useSpace(enabled = true) {
+  const query = useQuery<Household>({ queryKey: ["household"], queryFn: () => apiFetch<Household>("/api/v1/households/current"), refetchInterval: 30_000, staleTime: 30_000, enabled });
   const group: Household | undefined = query.data;
   const groupId = group?.id && !group.is_personal ? group.id : undefined;
   return {

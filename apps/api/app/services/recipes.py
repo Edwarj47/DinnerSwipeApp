@@ -7,7 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import Select, func, or_, select, true
+from sqlalchemy import Select, false, func, or_, select, true
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.actor import current_actor
@@ -31,6 +31,7 @@ from app.models.entities import (
     WeeklyPlanSlot,
 )
 from app.schemas.common import RecipeCreate, RecipeNutrition
+from app.services.account_preferences import STARTER_RECIPES_KEY
 from app.services.pantry import (
     grocery_requirements,
     pantry_adjusted_requirements,
@@ -444,6 +445,10 @@ def accessible_recipes_query(
     user: User, household_id: str | None = None, *, include_archived: bool = False
 ) -> Select[tuple[Recipe]]:
     household_id = household_id or (user.profile.household_id if user.profile else None)
+    # Missing preference preserves existing libraries; registration opts new accounts out.
+    include_starters = not user.profile or (
+        user.profile.notification_preferences or {}
+    ).get(STARTER_RECIPES_KEY) is not False
     return (
         select(Recipe)
         .options(
@@ -455,7 +460,7 @@ def accessible_recipes_query(
             true() if include_archived else Recipe.archived_at.is_(None),
             Recipe.validation_status == "approved",
             or_(
-                Recipe.owner_user_id.is_(None),
+                Recipe.owner_user_id.is_(None) if include_starters else false(),
                 Recipe.owner_user_id == user.id,
                 Recipe.household_id == household_id,
                 Recipe.id.in_(

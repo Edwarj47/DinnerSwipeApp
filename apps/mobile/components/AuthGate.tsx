@@ -1,10 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, usePathname } from "expo-router";
+import { Link, useGlobalSearchParams, usePathname, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -18,6 +17,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BrandLogo } from "@/components/BrandLogo";
 import { Button } from "@/components/Button";
+import { KeyboardFormView } from "@/components/KeyboardFormView";
+import { PasswordResetForm } from "@/features/settings/PasswordResetForm";
 import { useThemeColors, useThemedStyles, ThemeColors } from "@/components/theme";
 import { AuthSessionContext } from "@/services/session";
 import { usePlannerStore } from "@/stores/plannerStore";
@@ -45,12 +46,16 @@ type Props = {
 
 const PUBLIC_PATHS = new Set(["/privacy", "/terms"]);
 const LEGAL_DOCUMENT_VERSION = "2026-11-19";
-type AuthMode = "choice" | "login" | "register";
+type AuthMode = "choice" | "login" | "register" | "reset";
 
 export function AuthGate({ children }: Props) {
   const styles = useThemedStyles(createStyles);
   const Colors = useThemeColors();
   const pathname = usePathname();
+  const router = useRouter();
+  const params = useGlobalSearchParams<{ reset_token?: string | string[] }>();
+  const resetLinkToken = pathname === "/profile" && params.reset_token
+    ? typeof params.reset_token === "string" ? params.reset_token : "invalid" : undefined;
   const accountTools = pathname === "/delete-account";
   const queryClient = useQueryClient();
   const [checking, setChecking] = useState(true);
@@ -64,6 +69,8 @@ export function AuthGate({ children }: Props) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(false);
   const [acceptedLegal, setAcceptedLegal] = useState(false);
   const [status, setStatus] = useState("");
   const [pendingMode, setPendingMode] = useState<"login" | "register" | null>(null);
@@ -72,7 +79,8 @@ export function AuthGate({ children }: Props) {
 
   const checkSession = useCallback(async () => {
     const check = ++sessionCheck.current;
-    if (PUBLIC_PATHS.has(pathname)) {
+    if (PUBLIC_PATHS.has(pathname) || resetLinkToken) {
+      setConnectionError("");
       setChecking(false);
       return;
     }
@@ -80,7 +88,8 @@ export function AuthGate({ children }: Props) {
     if (check !== sessionCheck.current) return;
     if (!token && !refreshToken) {
       setConnectionError("");
-      if (previousEmail.current) {
+      const hadSession = Boolean(previousEmail.current);
+      if (hadSession) {
         previousEmail.current = null;
         void queryClient.cancelQueries();
         queryClient.clear();
@@ -89,9 +98,11 @@ export function AuthGate({ children }: Props) {
       setAuthenticated(false);
       setSessionEmail(null);
       setSessionUserId(null);
-      setAuthMode(pathname === "/delete-account" ? "login" : "choice");
+      setAuthMode(current => pathname === "/delete-account" ? "login" : hadSession ? "choice" : current);
       setPassword("");
       setConfirmPassword("");
+      setPasswordVisible(false);
+      setConfirmPasswordVisible(false);
       setAcceptedLegal(false);
       setStatus("");
       setChecking(false);
@@ -120,7 +131,7 @@ export function AuthGate({ children }: Props) {
     } finally {
       if (check === sessionCheck.current) setChecking(false);
     }
-  }, [pathname, queryClient]);
+  }, [pathname, queryClient, resetLinkToken]);
 
   useEffect(() => {
     void checkSession();
@@ -152,6 +163,14 @@ export function AuthGate({ children }: Props) {
     { label: "Confirm that both passwords match.", met: doPasswordsMatch },
     { label: "Accept the Privacy Policy and Terms.", met: acceptedLegal }
   ];
+
+  function chooseAuthMode(mode: AuthMode) {
+    setStatus("");
+    setPasswordVisible(false);
+    setConfirmPasswordVisible(false);
+    if (mode === "reset") { setPassword(""); setConfirmPassword(""); }
+    setAuthMode(mode);
+  }
 
   async function authenticate(mode: "login" | "register") {
     if (mode === "register" && !canRegister) {
@@ -203,13 +222,16 @@ export function AuthGate({ children }: Props) {
     }
   }
 
-  const session = { authenticated, email: sessionEmail, userId: sessionUserId };
-  if (PUBLIC_PATHS.has(pathname) || authenticated) {
+  const resetting = authMode === "reset" || Boolean(resetLinkToken);
+  // Keep navigation mounted during recovery while deferring protected descendants.
+  const session = { authenticated: authenticated && !resetting, email: resetting ? null : sessionEmail,
+    userId: resetting ? null : sessionUserId };
+  if (PUBLIC_PATHS.has(pathname) || (authenticated && !resetting)) {
     return <AuthSessionContext.Provider value={session}>{children}</AuthSessionContext.Provider>;
   }
 
   const panelTitle =
-    authMode === "login" ? "Welcome back" : authMode === "register" ? "Create account" : "Get started";
+    resetting ? "Reset password" : authMode === "login" ? "Welcome back" : authMode === "register" ? "Create account" : "Get started";
 
   return (
     <AuthSessionContext.Provider value={session}>
@@ -227,8 +249,8 @@ export function AuthGate({ children }: Props) {
             <Button label="Switch account" icon="swap-horizontal" onPress={() => void clearAuthTokens()} />
           </View>
         ) : (
-          <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.keyboard}>
-            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <KeyboardFormView style={styles.keyboard}>
+            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
               <View style={styles.hero}>
                 <BrandLogo size={94} framed />
                 <Text style={styles.kicker}>Dinner Swipe</Text>
@@ -239,24 +261,33 @@ export function AuthGate({ children }: Props) {
               </View>
               <View style={styles.panel}>
                 <Text style={styles.panelTitle}>{panelTitle}</Text>
+                {resetting ? <PasswordResetForm key={resetLinkToken ?? "request"} email={email} token={resetLinkToken}
+                  onBack={() => {
+                    if (resetLinkToken) router.replace("/");
+                    chooseAuthMode("login");
+                  }}
+                  onComplete={async () => {
+                    setAuthenticated(false);
+                    setSessionEmail(null);
+                    setSessionUserId(null);
+                    previousEmail.current = null;
+                    await queryClient.cancelQueries();
+                    await clearAuthTokens();
+                    queryClient.clear();
+                    usePlannerStore.getState().resetSession();
+                  }} /> : <>
                 {authMode === "choice" ? (
                   <View style={styles.actions}>
                     <Button
                       label="Log in"
                       icon="log-in"
                       variant="primary"
-                      onPress={() => {
-                        setStatus("");
-                        setAuthMode("login");
-                      }}
+                      onPress={() => chooseAuthMode("login")}
                     />
                     <Button
                       label="Create account"
                       icon="person-add"
-                      onPress={() => {
-                        setStatus("");
-                        setAuthMode("register");
-                      }}
+                      onPress={() => chooseAuthMode("register")}
                     />
                   </View>
                 ) : (
@@ -273,30 +304,44 @@ export function AuthGate({ children }: Props) {
                       placeholderTextColor="#9b928b"
                       style={styles.input}
                     />
-                    <TextInput
-                      accessibilityLabel="Password"
-                      autoComplete={authMode === "login" ? "password" : "new-password"}
-                      secureTextEntry
-                      textContentType={authMode === "login" ? "password" : "newPassword"}
-                      value={password}
-                      onChangeText={setPassword}
-                      placeholder={authMode === "login" ? "Password" : "Create password"}
-                      placeholderTextColor="#9b928b"
-                      style={styles.input}
-                    />
+                    <View style={[styles.input, styles.passwordField]}>
+                      <TextInput
+                        accessibilityLabel="Password"
+                        autoComplete={authMode === "login" ? "password" : "new-password"}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        secureTextEntry={!passwordVisible}
+                        textContentType={authMode === "login" ? "password" : "newPassword"}
+                        value={password}
+                        onChangeText={setPassword}
+                        placeholder={authMode === "login" ? "Password" : "Create password"}
+                        placeholderTextColor="#9b928b"
+                        style={styles.passwordInput}
+                      />
+                      <Button label="" icon={passwordVisible ? "eye-off-outline" : "eye-outline"} variant="quiet"
+                        accessibilityLabel={passwordVisible ? "Hide password" : "Show password"}
+                        onPress={() => setPasswordVisible(visible => !visible)} />
+                    </View>
                     {authMode === "register" ? (
                       <>
-                        <TextInput
-                          accessibilityLabel="Confirm password"
-                          autoComplete="new-password"
-                          secureTextEntry
-                          textContentType="newPassword"
-                          value={confirmPassword}
-                          onChangeText={setConfirmPassword}
-                          placeholder="Confirm password"
-                          placeholderTextColor="#9b928b"
-                          style={styles.input}
-                        />
+                        <View style={[styles.input, styles.passwordField]}>
+                          <TextInput
+                            accessibilityLabel="Confirm password"
+                            autoComplete="new-password"
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            secureTextEntry={!confirmPasswordVisible}
+                            textContentType="newPassword"
+                            value={confirmPassword}
+                            onChangeText={setConfirmPassword}
+                            placeholder="Confirm password"
+                            placeholderTextColor="#9b928b"
+                            style={styles.passwordInput}
+                          />
+                          <Button label="" icon={confirmPasswordVisible ? "eye-off-outline" : "eye-outline"} variant="quiet"
+                            accessibilityLabel={confirmPasswordVisible ? "Hide confirm password" : "Show confirm password"}
+                            onPress={() => setConfirmPasswordVisible(visible => !visible)} />
+                        </View>
                         <Text style={styles.helperText}>
                           Complete each requirement below to create your account.
                         </Text>
@@ -331,6 +376,7 @@ export function AuthGate({ children }: Props) {
                   </>
                 )}
                 {authMode === "login" ? (
+                  <>
                   <Button
                     label="Sign in"
                     icon="log-in"
@@ -338,6 +384,9 @@ export function AuthGate({ children }: Props) {
                     disabled={!canLogin || pendingMode === "login"}
                     onPress={() => void authenticate("login")}
                   />
+                  <Button label="Forgot password?" icon="key-outline" variant="quiet"
+                    disabled={pendingMode !== null} onPress={() => chooseAuthMode("reset")} />
+                  </>
                 ) : null}
                 {authMode === "register" ? (
                   <>
@@ -366,10 +415,7 @@ export function AuthGate({ children }: Props) {
                   <Button
                     label={authMode === "login" ? "Create account instead" : "Log in instead"}
                     icon={authMode === "login" ? "person-add" : "log-in"}
-                    onPress={() => {
-                      setStatus("");
-                      setAuthMode(authMode === "login" ? "register" : "login");
-                    }}
+                    onPress={() => chooseAuthMode(authMode === "login" ? "register" : "login")}
                   />
                 ) : null}
                 <View style={styles.legalTextRow}>
@@ -384,9 +430,10 @@ export function AuthGate({ children }: Props) {
                   <Text style={styles.legalText}>.</Text>
                 </View>
                 {status ? <Text style={styles.status}>{status}</Text> : null}
+                </>}
               </View>
             </ScrollView>
-          </KeyboardAvoidingView>
+          </KeyboardFormView>
         )}
       </SafeAreaView>
     </AuthSessionContext.Provider>
@@ -405,6 +452,8 @@ const createStyles = (Colors: ThemeColors) => StyleSheet.create({
   panel: { width: "100%", maxWidth: 520, backgroundColor: Colors.surface, borderColor: "#f7d3cf", borderWidth: 1, borderRadius: 8, padding: 16, gap: 12 },
   panelTitle: { color: Colors.ink, fontSize: 19, fontWeight: "900" },
   input: { minHeight: 48, borderRadius: 8, borderWidth: 1, borderColor: Colors.border, paddingHorizontal: 12 },
+  passwordField: { flexDirection: "row", alignItems: "center", paddingRight: 2 },
+  passwordInput: { flex: 1, minWidth: 0, minHeight: 46, paddingVertical: 10, color: Colors.ink },
   actions: { gap: 10 },
   consentRow: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
   checkbox: { width: 24, height: 24, borderRadius: 6, borderWidth: 1, borderColor: Colors.border, alignItems: "center", justifyContent: "center", backgroundColor: Colors.surface },

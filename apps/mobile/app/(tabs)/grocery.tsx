@@ -155,9 +155,9 @@ function GroceryContent() {
       apiFetch("/api/v1/grocery-lists/current/items", {
         method: "POST",
         body: JSON.stringify({
-          display_name: manualName,
+          display_name: manualName.trim(),
           quantity: manualQty ? Number(manualQty) : null,
-          unit: manualUnit || null,
+          unit: manualUnit.trim() || null,
           category: "household"
         })
       }),
@@ -204,12 +204,25 @@ function GroceryContent() {
       {mode === "add" ? (
       <View style={styles.panel}>
         <Text style={styles.sectionTitle}>Add household item</Text>
-        <TextInput accessibilityLabel="Manual item name" value={manualName} onChangeText={setManualName} placeholder="Paper towels, foil, dish soap" style={styles.input} />
-        <View style={styles.inputRow}>
-          <TextInput accessibilityLabel="Manual item quantity" value={manualQty} onChangeText={setManualQty} keyboardType="decimal-pad" placeholder="Qty" style={[styles.input, styles.smallInput]} />
-          <TextInput accessibilityLabel="Manual item unit" value={manualUnit} onChangeText={setManualUnit} placeholder="Unit" style={[styles.input, styles.smallInput]} />
-          <Button label="Add" icon="add" variant="primary" onPress={() => addManual.mutate()} />
+        <View style={styles.nameField}>
+          <Text style={styles.fieldLabel}>Item name</Text>
+          <TextInput accessibilityLabel="Manual item name" value={manualName} onChangeText={setManualName} maxLength={180}
+            placeholder="e.g. Paper towels" placeholderTextColor={Colors.muted} style={[styles.input, styles.formInput]} />
         </View>
+        <View style={styles.fieldsRow}>
+          <View style={styles.field}>
+            <Text style={styles.fieldLabel}>Quantity (optional)</Text>
+            <TextInput accessibilityLabel="Manual item quantity" value={manualQty} onChangeText={setManualQty} keyboardType="decimal-pad"
+              placeholder="e.g. 2" placeholderTextColor={Colors.muted} style={[styles.input, styles.formInput]} />
+          </View>
+          <View style={styles.field}>
+            <Text style={styles.fieldLabel}>Unit (optional)</Text>
+            <TextInput accessibilityLabel="Manual item unit" value={manualUnit} onChangeText={setManualUnit}
+              placeholder="e.g. rolls" placeholderTextColor={Colors.muted} style={[styles.input, styles.formInput]} />
+          </View>
+        </View>
+        <Button label={addManual.isPending ? "Adding..." : "Add"} accessibilityLabel="Add household item" icon="add" variant="primary"
+          disabled={!manualName.trim() || addManual.isPending} onPress={() => addManual.mutate()} />
       </View>
       ) : null}
       {mode === "pantry" ? (
@@ -217,7 +230,7 @@ function GroceryContent() {
         <Text style={styles.sectionTitle}>In pantry</Text>
         {!pantryReady ? <Text style={styles.meta}>Pantry updates are temporarily unavailable.</Text> : null}
         <View style={styles.inputRow}>
-          <TextInput accessibilityLabel="Pantry item" value={pantryName} onChangeText={setPantryName} placeholder="Salt, olive oil, rice" style={styles.input} />
+          <TextInput accessibilityLabel="Pantry item" value={pantryName} onChangeText={setPantryName} placeholder="Salt, olive oil, rice" placeholderTextColor={Colors.muted} style={styles.input} />
           <Button label="Add" icon="add" disabled={!pantryReady || !pantryName.trim()} onPress={() => setPantrySelection({ name: pantryName.trim(), normalizedName: pantryName.trim(), category: "pantry" })} />
         </View>
         <View style={styles.chips}>
@@ -333,8 +346,12 @@ const createStyles = (Colors: ThemeColors) => StyleSheet.create({
   panel: { backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 8, padding: 12, gap: 10, marginTop: 12, marginBottom: 12 },
   sectionTitle: { color: Colors.ink, fontSize: 18, fontWeight: "900" },
   inputRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" },
-  input: { minHeight: 48, flex: 1, minWidth: 130, borderRadius: 8, borderWidth: 1, borderColor: Colors.border, paddingHorizontal: 12, backgroundColor: Colors.surface },
-  smallInput: { minWidth: 74, flex: 0.5 },
+  input: { minHeight: 48, flex: 1, minWidth: 130, borderRadius: 8, borderWidth: 1, borderColor: Colors.border, paddingHorizontal: 12, backgroundColor: Colors.surface, color: Colors.ink },
+  nameField: { gap: 6 },
+  fieldsRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", gap: 8 },
+  field: { flex: 1, minWidth: 110, gap: 6, justifyContent: "flex-end" },
+  fieldLabel: { color: Colors.ink, fontSize: 13, lineHeight: 18, fontWeight: "700" },
+  formInput: { flex: 0, width: "100%", minWidth: 0 },
   chips: { gap: 8 },
   pantryRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 56, borderBottomWidth: 1, borderColor: Colors.border, paddingVertical: 8 },
   removePantry: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },

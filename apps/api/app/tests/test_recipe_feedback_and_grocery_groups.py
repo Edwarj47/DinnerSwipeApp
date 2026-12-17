@@ -6,7 +6,7 @@ from typing import Any, cast
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.models.entities import Recipe
+from app.models.entities import Recipe, User
 from app.services.validation import validate_recipe_payload
 
 
@@ -226,6 +226,9 @@ def test_feedback_ignored_per_user_preserves_warning_and_settings(
     owned = db_session.get(Recipe, recipe["id"])
     assert owned
     owned.owner_user_id = None
+    # Model an existing starter-library account; new registrations now start empty.
+    other_user = db_session.query(User).filter_by(email="feedback@example.com").one()
+    other_user.profile.notification_preferences = {}
     db_session.commit()
     assert not client.get(f"/api/v1/recipes/{recipe['id']}", headers=other_headers).json()[
         "feedback_ignored"

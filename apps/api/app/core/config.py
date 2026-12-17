@@ -47,7 +47,10 @@ class Settings(BaseSettings):
     native_google_notifications_enabled: bool = False
     native_token_encryption_key: SecretStr = SecretStr("")
     native_allow_test_purchases: bool = False
+    native_billing_testing_only: bool = False
+    native_billing_test_user_ids: list[UUID] = Field(default_factory=list)
     native_apple_environment: Literal["Production", "Sandbox"] = "Production"
+    native_apple_sandbox_enabled: bool = False
     native_apple_product_id: str = ""
     native_apple_issuer_id: str = ""
     native_apple_key_id: str = ""

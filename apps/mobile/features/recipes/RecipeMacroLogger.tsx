@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Button } from "@/components/Button";
+import { KeyboardFormView } from "@/components/KeyboardFormView";
 import { useTransientMessage } from "@/components/useTransientMessage";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { useThemeColors, useThemedStyles, ThemeColors } from "@/components/theme";
@@ -107,12 +108,12 @@ export function RecipeMacroLogger({ recipe: initialRecipe, entry, date = todayIS
   });
   const working = save.isPending || remove.isPending || saveRecipe.isPending;
   return <Modal visible transparent animationType="fade" onRequestClose={() => { if (!working) onClose(); }}>
-    <View style={styles.backdrop}><View style={styles.sheet} accessibilityViewIsModal>
+    <KeyboardFormView style={styles.backdrop}><View style={styles.sheet} accessibilityViewIsModal>
       <View style={styles.header}><Text style={styles.heading}>{entry ? "Edit logged meal" : "Log a recipe"}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Close recipe log" disabled={working} onPress={onClose} style={styles.icon}><Ionicons name="close" size={24} color={Colors.ink} /></Pressable></View>
       {!recipe && !entry ? <RecipeLogPicker onSelect={item => {
         setRecipe(item); setLabel(normalizeMealLabel(item.meal_type)); setNutrition(nutritionInputs(item.nutrition));
-      }} /> : <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      }} /> : <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <Text style={styles.name}>{entry?.entry_name ?? entry?.recipe_name ?? recipe?.name}</Text>
           <View style={styles.header}><TextInput accessibilityLabel="Recipe log date" value={mealDate} onChangeText={setMealDate} style={[styles.input, styles.flexInput]} /><MacroDatePicker value={mealDate} onChange={setMealDate} /></View>
           <SegmentedControl accessibilityLabel="Logged meal" wrap value={label} onChange={setLabel} options={mealLabelOptions(label)} />
@@ -149,7 +150,7 @@ export function RecipeMacroLogger({ recipe: initialRecipe, entry, date = todayIS
         {localError || save.isError ? <Text accessibilityRole="alert" style={styles.error}>{localError || (save.error instanceof Error ? save.error.message : "Unable to save entry.")}</Text> : null}
         {remove.isError ? <Text accessibilityRole="alert" style={styles.error}>Unable to delete entry. Please try again.</Text> : null}
       </ScrollView>}
-    </View></View>
+    </View></KeyboardFormView>
   </Modal>;
 }
 const createStyles = (Colors: ThemeColors) => (StyleSheet.create({

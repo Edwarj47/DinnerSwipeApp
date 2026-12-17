@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "@/components/Button";
+import { KeyboardFormView } from "@/components/KeyboardFormView";
 import { SearchField } from "@/components/SearchField";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { useThemeColors, useThemedStyles, ThemeColors } from "@/components/theme";
@@ -33,7 +34,7 @@ export function RecipePicker({ title, visible, busy, error, ownedOnly = false, w
   const matches = recipes.data?.pages.flat() ?? [];
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={() => { if (!busy) onClose(); }}>
-      <View style={styles.backdrop}>
+      <KeyboardFormView active={visible} style={styles.backdrop}>
         <View style={styles.panel} accessibilityViewIsModal>
           <View style={styles.header}>
             <Text style={styles.title}>{title}</Text>
@@ -45,7 +46,7 @@ export function RecipePicker({ title, visible, busy, error, ownedOnly = false, w
             { label: "This week's picks", value: "weekly" }, { label: "All recipes", value: "all" }
           ]} /> : null}
           <SearchField accessibilityLabel="Search meals" placeholder="Search meals" value={search} onChangeText={setSearch} editable={!busy} />
-          <ScrollView keyboardShouldPersistTaps="handled" style={styles.list}>
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={styles.list}>
             {recipes.isLoading ? <Text style={styles.meta}>Loading meals...</Text> : null}
             {recipes.isError ? <Button label="Retry" icon="refresh" onPress={() => { void recipes.refetch(); }} /> : null}
             {!recipes.isLoading && !recipes.isError && !matches.length ? <View style={styles.empty}>
@@ -63,7 +64,7 @@ export function RecipePicker({ title, visible, busy, error, ownedOnly = false, w
           </ScrollView>
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         </View>
-      </View>
+      </KeyboardFormView>
     </Modal>
   );
 }

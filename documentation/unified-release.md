@@ -224,3 +224,14 @@ operator review, correct protected variables, and exact-candidate staging proof.
 For store product creation and the remaining purchase tests, follow
 [Store Subscription Setup](launch/store-setup-current.md). A billing-enabled
 binary is not evidence of a configured or successfully tested subscription.
+
+## Batching Beta Feedback
+
+Ordinary main pushes run CI only. The separate owner-started Release action is
+the publication boundary; local edits and CI success do not update installed apps.
+Keep native builds disabled for compatible JS/UI batches and use the verified OTA
+path. New native binaries still require explicit quota permission and enabled,
+reviewed platform submission gates. Both protected submission-readiness flags
+werefalse on December15; no change was made to them. Store uploads target testing,
+not automatic public release. Track the current held UI batch in
+[Beta Feedback Batch](launch/beta-feedback.md).

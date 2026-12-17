@@ -1,7 +1,11 @@
 # Launch Fulfillment Package
 
-Prepared November 18-19, 2026. Source work and test evidence are separate from a
-production release, a store submission and legal approval.
+Initially prepared November 18-19; readiness refreshed December 17, 2026. Start
+with [Launch next steps](next-steps.md) for the current owner walkthrough and
+[Store review package](store-review-package.md) for listing/reviewer drafts.
+Source work and test evidence are separate from a production release, a store
+submission and legal approval. The owner authorized the consolidated code release
+on December 17; purchase activation and public store publication remain excluded.
 
 ## Review Documents
 
@@ -15,6 +19,8 @@ production release, a store submission and legal approval.
   health declaration and Apple App Privacy inventory and acceptance checklist.
 - [Native billing runbook](native-billing-runbook.md): store setup, protected server
   configuration, rollout order and sandbox acceptance.
+- [Current store setup](store-setup-current.md): existing product IDs, prepared
+  verification credentials and remaining provider/device checks.
 - [Verification record](verification-2026-11-19.md): completed checks, private evidence
   locations and explicit unverified release boundaries.
 
@@ -35,9 +41,10 @@ Existing paid Basic subscriptions were not cancelled or repriced.
 Native purchases use platform billing and backend verification; web Stripe remains
 separate. Native purchase screens do not fall back to web checkout or coupons.
 Missing store credentials leave purchase unavailable. This is deliberate, not a
-successful transaction simulation. New native inputs require runtime 0.3.0/code31,
-a new Android store bundle and an iOS archive; an OTA update cannot add this module
-to runtime 0.2.2/code30.
+successful transaction simulation. Native billing code is included in the existing
+0.3.1/code32 store binaries; runtime 0.2.2/code30 predates it. Compatible JavaScript
+updates still need a separately approved release; native changes need a new binary.
+The local account-scoped billing consolidation and beta fixes are not deployed.
 
 ## Deletion Decision Implemented In Source
 
@@ -48,28 +55,36 @@ uses a durable receipt and retries failures without claiming they completed.
 Minimal detached store ownership prevents old purchases from being reassigned to
 an unrelated or newly created account.
 
-`ACCOUNT_ERASURE_ENABLED`, `NATIVE_GOOGLE_ENABLED` and `NATIVE_APPLE_ENABLED` default
-to false. Their production rollout is separate. The old manual deletion-intake
-route remains compatible until fulfillment is enabled; do not describe it as
-immediate erasure. Account deletion does not silently cancel external billing.
+These features default to off in source configuration. A December 17 read-only
+production check confirms `ACCOUNT_ERASURE_ENABLED=true`; Apple and Google purchase
+providers remain disabled. The erasure flag does not prove device acceptance or
+immediate completion of cleanup. Account deletion does not silently cancel external
+billing. Test only disposable accounts and inspect durable fulfillment receipts.
 
 ## Owner Actions
 
-1. Google: complete payments agreements/profile, choose the monthly subscription
-   product and base-plan IDs, price/regions, API service-account access, authenticated
-   RTDN and license testers. Internal tester membership alone is not license testing.
-2. Apple: finish enrollment and agreements, create the matching app and monthly
-   product, configure server verification/notifications and signing, then TestFlight.
+1. Google: use existing `premium` / `monthly`, still Draft; correct the extra
+   `GB`/`VA` territories before controlled activation. Complete authenticated RTDN
+   acceptance and confirm license testers separately from internal-track members.
+2. Apple: use the existing app and monthly product; confirm agreements, exact
+   availability, individual purchase settings, Sandbox notifications and review
+   assets. The intended tester has installed TestFlight and verified her app email.
 3. Review the draft documents and decide the outstanding legal/retention/audience
    items. Confirm a rights-request and incident-response owner.
-4. Approve a separately backed-up source deployment and new native builds, then
-   perform actual sandbox purchases and device acceptance. Never use a real customer
-   account for destructive deletion tests.
+4. After preparation, approve a separately backed-up billing-test deployment and
+   account-scoped test configuration. Let runtime checks determine whether a new
+   native build is needed. Perform actual device purchase/restore acceptance and
+   disposable-account erasure; do not use a real customer's account for deletion.
 
 ## Current Evidence Boundary
 
-The earlier AAB30 was cryptographically verified privately on November 18 from
-source `60ae95d2f9c81a7fa0e40d32ae69f32fec1b7dbc`; it does not include this package's
+Existing Android and iOS store binaries are 0.3.1/code32. Their availability is
+not evidence that the current unreleased batch reached devices or that payments
+work end to end. Both live purchase flags are off; no native purchase/notification
+records were found in the December 17 read-only database check.
+
+Historical evidence: the earlier AAB30 was cryptographically verified privately on
+November 18 from source `60ae95d2f9c81a7fa0e40d32ae69f32fec1b7dbc`; it does not include this package's
 native billing/deletion changes and was not uploaded by this task. Its manifest is
 under `backups/store-testing-20261118`. Keep that older artifact's readiness separate
 from the new runtime. Local provider-mocked tests do not establish real payments,

@@ -16,7 +16,7 @@ import { updateWorkoutPreferences, useWorkoutMode } from "@/services/workoutMode
 import { useSpace } from "@/features/groups/useSpace";
 import { todayISO } from "@/features/premium/macroDates";
 import { TourContext } from "./TourContext";
-import { nextSectionIndex, TASK_LABELS, taskStepsFor, TOUR_SECTIONS, tourStepsFor, TourSection, TourStep, TUTORIAL_VERSION } from "./tourSteps";
+import { EXPERIENCE_TOUR_STEP, nextSectionIndex, TASK_LABELS, taskStepsFor, TOUR_SECTIONS, tourStepsFor, TourSection, TourStep, TUTORIAL_VERSION } from "./tourSteps";
 
 export { TUTORIAL_VERSION } from "./tourSteps";
 type FinishAction = "complete_tutorial" | "dismiss_tutorial";
@@ -34,7 +34,7 @@ export function OnboardingGuide({ children }: { children: ReactNode }) {
   const space = useSpace();
   const mode = useWorkoutMode(state => state.mode), workoutsEnabled = useWorkoutMode(state => state.enabled);
   const [fullTour, setFullTour] = useState(false);
-  const [taskChoice, setTaskChoice] = useState<TutorialTask>("meals");
+  const [startingTask, setStartingTask] = useState<TutorialTask | null>(null);
   const [progress, setProgress] = useState<TutorialProgress | null>(null);
   const [restored, setRestored] = useState(false);
   const [taskError, setTaskError] = useState("");
@@ -52,7 +52,8 @@ export function OnboardingGuide({ children }: { children: ReactNode }) {
   const subscription = useQuery({ queryKey: ["subscription-status"], queryFn: () => apiFetch<PremiumStatus>("/api/v1/subscription/status"), retry: false });
   const premium = Boolean(subscription.data?.premium_active ?? subscription.data?.active);
   const choices = TOUR_SECTIONS.filter(section => (section.id !== "macros" || premium)
-    && (mode !== "workouts" || ["macros", "account", "groups"].includes(section.id)));
+    && (section.id !== "experience" || workoutsEnabled)
+    && (mode !== "workouts" || ["experience", "macros", "account", "groups"].includes(section.id)));
   const chosenSteps = tourStepsFor(selected.filter(id => choices.some(choice => choice.id === id)), premium);
   const step = steps[index];
   const expectedMode = progress?.task === "workouts" ? "workouts" : progress?.task === "meals" ? "nutrition" : mode;
@@ -83,7 +84,7 @@ export function OnboardingGuide({ children }: { children: ReactNode }) {
   }, [profile.data, suppressed, restored]);
   useEffect(() => addTutorialListener(() => {
     generation.current += 1;
-    setSteps([]); setSaveError(null); setSaving(false); setSuppressed(true); setWelcome(true); setFullTour(false);
+    setSteps([]); setSaveError(null); setSaving(false); setStartingTask(null); setSuppressed(true); setWelcome(true); setFullTour(false);
     setSelected(TOUR_SECTIONS.map(section => section.id));
   }), []);
   useEffect(() => () => { generation.current += 1; }, []);
@@ -102,9 +103,13 @@ export function OnboardingGuide({ children }: { children: ReactNode }) {
       if (generation.current === current) setSaving(false);
     }
   }
+  function taskIndex(position: number) {
+    // The optional introduction is not part of persisted task progress.
+    return Math.max(0, Math.min(position, steps.length - 1) - (steps[0]?.id === EXPERIENCE_TOUR_STEP.id ? 1 : 0));
+  }
   function finish(action: FinishAction) {
-    setProgress(current => current && steps.length ? { ...current, index,
-      status: action === "dismiss_tutorial" ? "paused" : steps.every(item => current.completed.includes(item.id)) ? "complete" : "skipped" } : current);
+    setProgress(current => current && steps.length ? { ...current, index: taskIndex(index),
+      status: action === "dismiss_tutorial" ? "paused" : steps.every(item => !item.action || current.completed.includes(item.id)) ? "complete" : "skipped" } : current);
     Keyboard.dismiss(); setSteps([]); setWelcome(false); setSuppressed(true);
     void save(action);
   }
@@ -113,8 +118,8 @@ export function OnboardingGuide({ children }: { children: ReactNode }) {
     router.navigate({ pathname: target.path, params: { ...target.params, tour: `${Date.now()}-${target.id}` } });
   }
   function move(position: number) {
-    if (progress) setProgress(current => current ? { ...current, index: Math.min(position, steps.length - 1),
-      skipped: step && !current.completed.includes(step.id) ? [...new Set([...current.skipped, step.id])] : current.skipped } : current);
+    if (progress) setProgress(current => current ? { ...current, index: taskIndex(position),
+      skipped: step?.action && !current.completed.includes(step.id) ? [...new Set([...current.skipped, step.id])] : current.skipped } : current);
     if (position >= steps.length) { finish("complete_tutorial"); return; }
     setIndex(position); showStep(steps[position]);
   }
@@ -122,20 +127,20 @@ export function OnboardingGuide({ children }: { children: ReactNode }) {
     if (!chosenSteps.length) return;
     setProgress(null); setWelcome(false); setSteps(chosenSteps); setIndex(0); showStep(chosenSteps[0]);
   }
-  async function startTask(resume = false) {
+  async function startTask(task: TutorialTask, resume = false) {
     const attempt = ++generation.current, owner = userId;
-    const task = resume && progress ? progress.task : taskChoice;
     const requiredMode = task === "workouts" ? "workouts" : task === "meals" ? "nutrition" : mode;
-    setTaskError("");
+    setTaskError(""); setStartingTask(task);
     try {
       if (requiredMode !== mode) await updateWorkoutPreferences({ mode: requiredMode });
       if (attempt !== generation.current || owner !== currentOwner.current) return;
-      const next = taskStepsFor(task, todayISO());
+      const next = [...(workoutsEnabled && !resume ? [EXPERIENCE_TOUR_STEP] : []), ...taskStepsFor(task, todayISO())];
       const position = resume && progress ? Math.min(progress.index, next.length - 1) : 0;
       setProgress(resume && progress ? { ...progress, status: "active" }
         : { version: 1, task, index: 0, scope: task === "meals" ? space.key : "personal", completed: [], skipped: [], status: "active" });
       setWelcome(false); setSteps(next); setIndex(position); showStep(next[position]);
     } catch (error) { if (attempt === generation.current && owner === currentOwner.current) setTaskError(error instanceof Error ? error.message : "Unable to open this walkthrough."); }
+    finally { if (attempt === generation.current && owner === currentOwner.current) setStartingTask(null); }
   }
   useEffect(() => {
     if (!step) return;
@@ -165,7 +170,7 @@ export function OnboardingGuide({ children }: { children: ReactNode }) {
         </View>
       </SafeAreaView> : null}
       {step && contextChanged ? <View style={styles.saveError}><Text style={styles.error}>Your experience or group changed. Continue with the current group?</Text>
-        <Button label="Restart walkthrough here" icon="refresh" onPress={() => { setTaskChoice(progress!.task); setWelcome(true); setFullTour(false); }} />
+        <Button label="Restart walkthrough here" icon="refresh" onPress={() => { void startTask(progress!.task); }} />
       </View> : null}
       {saveError ? <View style={styles.saveError} accessibilityRole="alert"><Text style={styles.error}>Tour preference not saved. You can keep using the app.</Text>
         <Button label="Retry" icon="refresh" disabled={saving} onPress={() => { void save(saveError); }} />
@@ -183,15 +188,14 @@ export function OnboardingGuide({ children }: { children: ReactNode }) {
             <View style={{ gap: 8 }}>
               {(["meals", ...(workoutsEnabled ? ["workouts"] : []), ...(premium ? ["macros"] : [])] as TutorialTask[]).map(task => <Button key={task}
                 label={TASK_LABELS[task]} icon={task === "meals" ? "restaurant-outline" : task === "workouts" ? "barbell-outline" : "speedometer-outline"}
-                variant={taskChoice === task ? "primary" : "secondary"} onPress={() => setTaskChoice(task)} />)}
+                disabled={!restored || space.isLoading || space.isError || startingTask !== null}
+                onPress={() => { void startTask(task); }} />)}
             </View>
-            <Button label={(taskChoice === "meals" && mode === "workouts") ? "Switch to Nutrition and start" : taskChoice === "workouts" && mode !== "workouts" ? "Switch to Workouts and start" : "Start walkthrough"}
-              icon="play" variant="primary" disabled={!restored || space.isLoading || space.isError} onPress={() => { void startTask(); }} />
             {progress && ["active", "paused"].includes(progress.status) && (progress.task !== "macros" || premium)
               && (progress.task !== "meals" || progress.scope === space.key) ? <Button
               label={`${progress.task === "meals" && mode !== "nutrition" ? "Switch to Nutrition and resume" : progress.task === "workouts" && mode !== "workouts" ? "Switch to Workouts and resume" : "Resume"}: ${TASK_LABELS[progress.task]}`}
-              icon="play-forward-outline" disabled={space.isLoading || space.isError}
-              onPress={() => { void startTask(true); }} /> : null}
+              icon="play-forward-outline" disabled={space.isLoading || space.isError || startingTask !== null}
+              onPress={() => { void startTask(progress.task, true); }} /> : null}
             <Button label="Explore all features" icon="compass-outline" onPress={() => setFullTour(true)} />
           </> : <><ScrollView style={styles.sections}>
             {choices.map(section => <Pressable key={section.id} accessibilityRole="checkbox" accessibilityLabel={`Tour ${section.label}`}

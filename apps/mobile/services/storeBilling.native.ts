@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 import type { NativeBillingContext } from "./nativeBillingTypes";
 import type { StoreAdapter } from "./storeBilling";
+import { monthlyStoreProduct } from "./storeProducts";
 
 export const storeProvider = Platform.OS === "ios" ? "apple" : Platform.OS === "android" ? "google" : null;
 const sdk = () => import("expo-iap");
@@ -27,18 +28,7 @@ export const storeAdapter: StoreAdapter = {
   async products(context) {
     const config = contextFor(context);
     const products = await (await sdk()).fetchProducts({ skus: [config.product_id], type: "subs" });
-    const product = products?.find(item => item.id === config.product_id && item.type === "subs");
-    if (!product) return null;
-    if (storeProvider === "apple") return { id: product.id, price: product.displayPrice };
-    const offers = product.subscriptionOffers?.filter(offer => offer.basePlanIdAndroid === config.base_plan_id
-      && !offer.installmentPlanDetailsAndroid && offer.pricingPhasesAndroid?.pricingPhaseList.length === 1
-      && offer.pricingPhasesAndroid.pricingPhaseList[0].billingPeriod === "P1M"
-      && offer.pricingPhasesAndroid.pricingPhaseList[0].recurrenceMode === 1);
-    // Never silently select a trial, introductory offer, annual or installment plan.
-    const offer = offers?.find(item => item.offerTokenAndroid);
-    return offer?.offerTokenAndroid ? { id: product.id,
-      price: offer.pricingPhasesAndroid!.pricingPhaseList[0].formattedPrice,
-      offerToken: offer.offerTokenAndroid } : null;
+    return monthlyStoreProduct(products, storeProvider!, config);
   },
   async buy(context, product) {
     const config = contextFor(context);

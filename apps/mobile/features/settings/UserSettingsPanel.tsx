@@ -13,6 +13,7 @@ import { apiFetch, clearAuthTokens, getRefreshToken, getToken, setAuthTokens } f
 import { BiometricSettings, BiometricTimeout, authenticateForUnlock, getBiometricSettings, setBiometricPreference, setBiometricTimeout } from "@/services/biometrics";
 import { saveProfilePreferences, shouldConfirmPlanReset } from "@/services/profilePreferences";
 import { openTutorial } from "@/services/tutorial";
+import { useAuthSession } from "@/services/session";
 import { PremiumStatus, UserProfile } from "@/services/types";
 import { MacroTargetSettings } from "@/features/premium/MacroTargetSettings";
 import { TourTarget } from "@/features/onboarding/TourTarget";
@@ -26,6 +27,8 @@ import { useWorkoutMode } from "@/services/workoutMode";
 import { DailyAdditionsSection } from "@/features/contentAutomation/DailyAdditionsSection";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { AccountDeletionPanel } from "./AccountDeletionPanel";
+import { VerificationEmailButton } from "./VerificationEmailButton";
+import { RecipeDifficultySettings } from "@/features/preferences/RecipeDifficultySettings";
 
 type UserSection = "account" | "appearance" | "meals" | "macros" | "discover" | "workouts" | "daily-additions";
 type AccountAction = "overview" | "reset" | "data" | "delete";
@@ -44,6 +47,7 @@ export function UserSettingsPanel({ initialSection, initialFocus, initialResetTo
   const workoutsEnabled = useWorkoutMode(state => state.enabled);
   const queryClient = useQueryClient();
   const router = useRouter();
+  const session = useAuthSession();
   const [section, setSection] = useState<UserSection | null>(initialSection ?? null);
   const [accountAction, setAccountAction] = useState<AccountAction>("overview");
   const [email, setEmail] = useState("");
@@ -86,15 +90,18 @@ export function UserSettingsPanel({ initialSection, initialFocus, initialResetTo
   const subscription = useQuery({ queryKey: ["subscription-status"],
     queryFn: () => apiFetch<PremiumStatus>("/api/v1/subscription/status"), retry: false });
   const premiumActive = Boolean(subscription.data?.premium_active ?? subscription.data?.active);
+  const { display_name: savedDisplayName, household_size: savedHouseholdSize,
+    max_cook_minutes: savedMaxCookMinutes, allergens: savedAllergens,
+    disliked_ingredients: savedDislikes, preferred_grocery_retailer: savedRetailer } = profile.data ?? {};
   useEffect(() => {
-    if (!profile.data) return;
-    setDisplayName(profile.data.display_name ?? "");
-    setHouseholdSize(String(profile.data.household_size));
-    setMaxCookMinutes(profile.data.max_cook_minutes ? String(profile.data.max_cook_minutes) : "");
-    setAllergens(profile.data.allergens);
-    setDislikes(profile.data.disliked_ingredients);
-    setPreferredRetailer(profile.data.preferred_grocery_retailer ?? "walmart");
-  }, [profile.data]);
+    if (savedHouseholdSize === undefined) return;
+    setDisplayName(savedDisplayName ?? "");
+    setHouseholdSize(String(savedHouseholdSize));
+    setMaxCookMinutes(savedMaxCookMinutes ? String(savedMaxCookMinutes) : "");
+    setAllergens(savedAllergens ?? []);
+    setDislikes(savedDislikes ?? []);
+    setPreferredRetailer(savedRetailer ?? "walmart");
+  }, [savedDisplayName, savedHouseholdSize, savedMaxCookMinutes, savedAllergens, savedDislikes, savedRetailer]);
   const auth = useMutation({
     mutationFn: (mode: "login" | "register") =>
       apiFetch<{ access_token: string; refresh_token: string }>(`/api/v1/auth/${mode}`, {
@@ -118,26 +125,24 @@ export function UserSettingsPanel({ initialSection, initialFocus, initialResetTo
           method: "POST",
           body: JSON.stringify({ refresh_token: refreshToken })
         });
+      } catch {
+        // Server revocation may be unavailable offline; always remove this device's session.
       } finally {
+        await queryClient.cancelQueries();
         await clearAuthTokens();
         queryClient.clear();
       }
     },
-    onSuccess: () => setStatus("Signed out on this device."),
-    onError: (error) => setStatus(String(error))
-  });
-  const resend = useMutation({
-    mutationFn: () => apiFetch<{ status: string; sent: boolean }>("/api/v1/auth/resend-verification", { method: "POST" }),
-    onSuccess: (data) => setStatus(data.sent ? "Verification email sent." : "SMTP is not configured yet."),
+    onSuccess: () => { setStatus("Signed out on this device."); onExit?.(); },
     onError: (error) => setStatus(String(error))
   });
   const requestReset = useMutation({
     mutationFn: () =>
       apiFetch<{ status: string }>("/api/v1/auth/password-reset/request", {
         method: "POST",
-        body: JSON.stringify({ email: (authStatus.data?.email ?? email).trim() })
+        body: JSON.stringify({ email: (authStatus.data?.email ?? session.email ?? email).trim() })
       }),
-    onSuccess: () => setStatus("If the account exists, a reset email was sent."),
+    onSuccess: () => setStatus("Check your inbox or spam folder for a reset link."),
     onError: (error) => setStatus(String(error))
   });
   const confirmReset = useMutation({
@@ -231,6 +236,14 @@ export function UserSettingsPanel({ initialSection, initialFocus, initialResetTo
   return (
     <View style={styles.content}>
       {status ? <Text style={styles.status}>{status}</Text> : null}
+      {session.authenticated || authStatus.data ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        <View style={{ flex: 1, minWidth: 120 }}><Button label={requestReset.isPending ? "Sending reset link..." : "Reset password"}
+          accessibilityLabel="Reset password" icon="key-outline" disabled={requestReset.isPending || signOut.isPending || !(authStatus.data?.email ?? session.email)}
+          onPress={() => requestReset.mutate()} /></View>
+        <View style={{ flex: 1, minWidth: 120 }}><Button label={signOut.isPending ? "Signing out..." : "Sign out"} accessibilityLabel="Sign out" icon="log-out"
+          variant="quiet" disabled={signOut.isPending} onPress={() => signOut.mutate()} />
+        </View>
+      </View> : null}
       <SettingsSection title="Account" icon="person-outline" expanded={section === "account"} onToggle={() => setSection(section === "account" ? null : "account")}>
           <SettingsSection title="Subscription" icon="card-outline" initiallyOpen={initialFocus === "subscription"}><SubscriptionPanel /></SettingsSection>
           <SettingsSection title="Account details" icon="person-circle-outline" initiallyOpen={Boolean(initialResetToken)}>
@@ -244,12 +257,9 @@ export function UserSettingsPanel({ initialSection, initialFocus, initialResetTo
                 <Text style={authStatus.data.email_verified ? styles.verified : styles.unverified}>
                   {authStatus.data.email_verified ? "Email verified" : "Email not verified"}
                 </Text>
+                {!authStatus.data.email_verified ? <VerificationEmailButton /> : null}
                 <View style={styles.actions}>
-                  {!authStatus.data.email_verified ? (
-                    <Button label="Resend verification" icon="mail" onPress={() => resend.mutate()} />
-                  ) : null}
                   <Button label="Replay tour" icon="play-circle" onPress={openTutorial} />
-                  <Button label="Sign out" icon="log-out" onPress={() => signOut.mutate()} />
                 </View>
               </View>
             ) : (
@@ -389,6 +399,7 @@ export function UserSettingsPanel({ initialSection, initialFocus, initialResetTo
           />
           <Text style={styles.meta}>Allergens are stored per user. Group owners can warn or block matching recipes during group votes.</Text>
           <Button label="Save preferences" icon="save" variant="primary" disabled={!profile.data || saveProfile.isPending || resetPreference.isPending} onPress={() => saveProfile.mutate()} />
+          <RecipeDifficultySettings />
         </View></TourTarget>
       </SettingsSection>
       <SettingsSection title="Discover" icon="options-outline" expanded={section === "discover"} onToggle={() => setSection(section === "discover" ? null : "discover")}><DiscoverSettings /></SettingsSection>

@@ -79,6 +79,18 @@ test("Apple finish waits for server verification", async () => {
   } finally { close(); }
 });
 
+test("Apple sends the store environment only as a server-verified routing hint", async () => {
+  const { screen, close } = setup();
+  try {
+    await screen.findByText("Premium EUR 9,99/month");
+    act(() => mockPurchase({ ...purchase, environmentIOS: "Sandbox" } as StorePurchase));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/api/v1/subscription/native/verify", {
+      method: "POST", body: JSON.stringify({ provider: "apple", reference: "tx-one", environment: "Sandbox" })
+    }));
+    await waitFor(() => expect(storeAdapter.finish).toHaveBeenCalledTimes(1));
+  } finally { close(); }
+});
+
 test("explicit restore reads returned purchases even without listener events", async () => {
   const { screen, close } = setup();
   try {

@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardFormView } from "@/components/KeyboardFormView";
 import { Button } from "@/components/Button";
 import { Colors } from "@/components/theme";
 
@@ -28,7 +29,7 @@ export function SummaryPeriod({ days, onChange, disabled = false, maxDays = MAX_
       <Text style={styles.label}>{label}</Text><Ionicons name="chevron-down" size={18} color={Colors.muted} />
     </Pressable>
     <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.backdrop}>
+      <KeyboardFormView active={open} style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="Close summary period" onPress={() => setOpen(false)} />
         <View style={styles.menu} accessibilityViewIsModal>
           <View style={styles.header}><Text style={styles.heading}>Summary period</Text>
@@ -44,7 +45,7 @@ export function SummaryPeriod({ days, onChange, disabled = false, maxDays = MAX_
           <Button label="Apply" accessibilityLabel="Apply summary period" icon="checkmark" variant="primary" disabled={disabled || value === null}
             onPress={() => { if (value !== null) { if (value !== days) onChange(value); setOpen(false); } }} />
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardFormView>
     </Modal>
   </>;
 }

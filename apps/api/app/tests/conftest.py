@@ -74,6 +74,7 @@ def auth_headers(client: TestClient, db_session: Session) -> dict[str, str]:
     user = db_session.query(User).filter_by(email="owner@example.com").one()
     user.email_verified = True
     # Baseline fixtures model existing Basic customers; welcome tests create new accounts.
+    user.profile.notification_preferences = {}
     db_session.query(ComplimentaryPremiumAccess).filter_by(user_id=user.id).delete()
     db_session.add(
         UserSubscription(

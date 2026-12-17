@@ -15,7 +15,12 @@ from app.schemas.common import (
     ProfileUpdate,
     WeeklyPlanningUpdate,
 )
-from app.services.account_preferences import DEFAULT_GROUP_KEY, DISPLAY_NAME_KEY, display_name
+from app.services.account_preferences import (
+    DEFAULT_GROUP_KEY,
+    DISPLAY_NAME_KEY,
+    STARTER_RECIPES_KEY,
+    display_name,
+)
 from app.services.discovery import DISCOVER_KEY
 from app.services.discovery import preferences as discover_preferences
 from app.services.planning import (
@@ -104,6 +109,7 @@ def update_profile(
                 DISCOVER_KEY,
                 "experience_preferences",
                 APPEARANCE_KEY,
+                STARTER_RECIPES_KEY,
             ):
                 stored = (profile.notification_preferences or {}).get(protected)
                 if stored is not None:

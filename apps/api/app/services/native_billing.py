@@ -7,8 +7,9 @@ import time
 from datetime import datetime, timedelta
 from typing import Any
 
+from appstoreserverlibrary.signed_data_verifier import VerificationException, VerificationStatus
 from fastapi import HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -24,6 +25,19 @@ from app.services import native_stores as stores
 
 def digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def billing_test_user(user: User) -> bool:
+    return bool(
+        settings.native_allow_test_purchases
+        and user.is_active
+        and user.email_verified
+        and user.id in {str(value) for value in settings.native_billing_test_user_ids}
+    )
+
+
+def purchase_access(user: User) -> bool:
+    return not settings.native_billing_testing_only or billing_test_user(user)
 
 
 def account_for_user(db: Session, user: User) -> NativeBillingAccount:
@@ -51,12 +65,12 @@ def native_context(db: Session, user: User) -> dict[str, Any]:
     return {
         "account_id": account.id,
         "apple": {
-            "enabled": stores.configured("apple"),
+            "enabled": stores.configured("apple") and purchase_access(user),
             "product_id": settings.native_apple_product_id,
             "account_token": account.apple_token,
         },
         "google": {
-            "enabled": stores.configured("google"),
+            "enabled": stores.configured("google") and purchase_access(user),
             "product_id": settings.native_google_product_id,
             "base_plan_id": settings.native_google_base_plan_id,
             "account_token": account.google_token,
@@ -90,6 +104,7 @@ def active_native_purchase(db: Session, user: User) -> NativePurchase | None:
             NativeBillingAccount.user_id == user.id,
             NativeBillingAccount.deleted_at.is_(None),
             NativePurchase.superseded.is_(False),
+            true() if billing_test_user(user) else NativePurchase.environment == "Production",
             NativePurchase.valid_until > now,
             NativePurchase.verified_at
             > now - timedelta(hours=settings.native_verification_lease_hours),
@@ -152,6 +167,19 @@ def _assert_owner(
     )
     if not owner or not owner.is_active or (expected and account.id != expected.id):
         raise HTTPException(409, "This purchase belongs to another or deleted account.")
+    allowed_environments = (
+        {"Production", "Sandbox"} if snapshot.provider == "apple" else {"Production", "Test"}
+    )
+    if snapshot.environment not in allowed_environments:
+        raise HTTPException(400, "Unknown store environment.")
+    if snapshot.environment != "Production" and not billing_test_user(owner):
+        raise HTTPException(403, "Test purchases are limited to designated test accounts.")
+    if (
+        settings.native_billing_testing_only
+        and snapshot.environment == "Production"
+        and not existing
+    ):
+        raise HTTPException(400, "Only test purchases are accepted during billing testing.")
     account = db.scalars(
         select(NativeBillingAccount)
         .where(
@@ -211,7 +239,7 @@ def apply_snapshot(
 ) -> NativePurchase:
     account = _assert_owner(db, snapshot, expected)
     # Re-read under the owner lock, so a slower earlier response cannot undo a refund/renewal.
-    snapshot = stores.fetch_store(snapshot.provider, snapshot.reference)
+    snapshot = stores.fetch_store(snapshot.provider, snapshot.reference, snapshot.environment)
     _assert_owner(db, snapshot, account)
     if snapshot.provider == "google" and snapshot.linked:
         if snapshot.linked == snapshot.chain:
@@ -220,12 +248,15 @@ def apply_snapshot(
             select(NativePurchase)
             .where(
                 NativePurchase.provider == "google",
+                NativePurchase.environment == snapshot.environment,
                 NativePurchase.chain_hash == digest(snapshot.linked),
             )
             .with_for_update()
         )
         if predecessor is None:
             old = stores.fetch_google(snapshot.linked)
+            if old.environment != snapshot.environment:
+                raise HTTPException(409, "Replacement purchase environment does not match.")
             _assert_owner(db, old, account)
             predecessor = _persist(db, old, account)
         if predecessor.account_id != account.id:
@@ -236,13 +267,17 @@ def apply_snapshot(
     return _persist(db, snapshot, account)
 
 
-def verify_purchase(db: Session, user: User, provider: str, reference: str) -> dict[str, Any]:
+def verify_purchase(
+    db: Session, user: User, provider: str, reference: str, environment: str | None = None
+) -> dict[str, Any]:
     from app.services.billing import serialize_subscription_status
 
     stores.require_configured(provider)
+    if not purchase_access(user):
+        raise HTTPException(403, "Store purchases are limited to designated test accounts.")
     account = account_for_user(db, user)
     db.commit()
-    snapshot = stores.fetch_store(provider, reference)
+    snapshot = stores.fetch_store(provider, reference, environment)
     try:
         row = apply_snapshot(db, snapshot, account)
         db.commit()
@@ -290,7 +325,13 @@ def _acknowledge(db: Session, row: NativePurchase) -> None:
     db.commit()
 
 
-def enqueue_notification(db: Session, provider: str, event_id: str, reference: str | None) -> str:
+def enqueue_notification(
+    db: Session,
+    provider: str,
+    event_id: str,
+    reference: str | None,
+    environment: str | None = None,
+) -> str:
     if not event_id or len(event_id) > 512:
         raise HTTPException(400, "Invalid notification identifier.")
     key = digest(event_id)
@@ -306,7 +347,15 @@ def enqueue_notification(db: Session, provider: str, event_id: str, reference: s
             NativeBillingNotification(
                 provider=provider,
                 event_hash=key,
-                reference_encrypted=stores.token_cipher().encrypt(reference.encode()).decode()
+                reference_encrypted=stores.token_cipher()
+                .encrypt(
+                    json.dumps(
+                        {"version": 1, "reference": reference, "environment": environment}
+                    ).encode()
+                    if environment
+                    else reference.encode()
+                )
+                .decode()
                 if reference
                 else None,
                 status="pending" if reference else "done",
@@ -322,8 +371,21 @@ def enqueue_notification(db: Session, provider: str, event_id: str, reference: s
 
 def apple_notification(db: Session, signed_payload: str) -> str:
     try:
-        verifier = stores.apple_verifier()
-        notification = verifier.verify_and_decode_notification(signed_payload)
+        environment = settings.native_apple_environment
+        verifier = stores.apple_verifier(environment)
+        try:
+            notification = verifier.verify_and_decode_notification(signed_payload)
+        except VerificationException as exc:
+            if (
+                exc.status != VerificationStatus.INVALID_ENVIRONMENT
+                or environment != "Production"
+                or not settings.native_allow_test_purchases
+                or not settings.native_apple_sandbox_enabled
+            ):
+                raise
+            environment = "Sandbox"
+            verifier = stores.apple_verifier(environment)
+            notification = verifier.verify_and_decode_notification(signed_payload)
         data = notification.data
         reference = None
         if data and data.signedTransactionInfo:
@@ -333,7 +395,9 @@ def apple_notification(db: Session, signed_payload: str) -> str:
             reference = tx.transactionId
         if not notification.notificationUUID:
             raise ValueError("Missing notification identifier")
-        return enqueue_notification(db, "apple", notification.notificationUUID, reference)
+        return enqueue_notification(
+            db, "apple", f"{environment}:{notification.notificationUUID}", reference, environment
+        )
     except HTTPException:
         raise
     except Exception as exc:
@@ -382,7 +446,19 @@ def process_native_billing(db: Session) -> None:
             if event.reference_encrypted is None:
                 raise HTTPException(400, "Missing purchase reference.")
             reference = stores.token_cipher().decrypt(event.reference_encrypted.encode()).decode()
-            snapshot = stores.fetch_store(event.provider, reference)
+            environment = None
+            # Preserve verified Apple routing; legacy encrypted references stay readable.
+            if event.provider == "apple" and reference.startswith("{"):
+                data = json.loads(reference)
+                if (
+                    data.get("version") != 1
+                    or data.get("environment") not in {"Production", "Sandbox"}
+                    or not isinstance(data.get("reference"), str)
+                    or not data["reference"]
+                ):
+                    raise HTTPException(400, "Invalid stored notification reference.")
+                reference, environment = data["reference"], data["environment"]
+            snapshot = stores.fetch_store(event.provider, reference, environment)
             row = apply_snapshot(db, snapshot)
             event.status = "done"
             db.commit()
@@ -425,7 +501,7 @@ def process_native_billing(db: Session) -> None:
             reference = (
                 stores.token_cipher().decrypt(purchase.reference_encrypted.encode()).decode()
             )
-            snapshot = stores.fetch_store(purchase.provider, reference)
+            snapshot = stores.fetch_store(purchase.provider, reference, purchase.environment)
             row = apply_snapshot(db, snapshot)
             db.commit()
             if row.ack_pending:

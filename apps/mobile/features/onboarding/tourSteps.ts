@@ -1,7 +1,8 @@
 import { TutorialAction, TutorialTask } from "@/services/tutorialProgress";
-export const TUTORIAL_VERSION = "2026-11-17";
+export const TUTORIAL_VERSION = "2026-12-15";
 
 export const TOUR_SECTIONS = [
+  { id: "experience", label: "Nutrition and Workouts", icon: "swap-horizontal-outline" },
   { id: "recipes", label: "Recipes", icon: "book-outline" },
   { id: "discover", label: "Discover", icon: "flame-outline" },
   { id: "week", label: "This Week", icon: "calendar-outline" },
@@ -18,7 +19,13 @@ export type TourStep = {
   path: "/recipes" | "/" | "/week" | "/grocery" | "/profile";
   params?: Record<string, string>;
 };
+export const EXPERIENCE_TOUR_STEP: TourStep = {
+  id: "experience-switch", targetId: "experience-switch", section: "experience", path: "/",
+  title: "Switch Nutrition and Workouts",
+  body: "Tap the DS logo at the top left to switch between Nutrition and Workouts. Your saved meals and workouts stay in place."
+};
 export const TOUR_STEPS: TourStep[] = [
+  EXPERIENCE_TOUR_STEP,
   { id: "recipe-library", section: "recipes", path: "/recipes", params: { mode: "library" },
     title: "Your recipe collection", body: "Search your saved meals here. Tap a recipe to read it; hold it for more actions. An empty library is fine for this tour." },
   { id: "recipe-add", section: "recipes", path: "/recipes", params: { mode: "add", method: "web" },

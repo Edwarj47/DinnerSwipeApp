@@ -56,8 +56,11 @@ export function NativeBillingProvider({ children, enabled = true }: { children: 
       if (operations.current.has(reference)) return;
       operations.current.add(reference);
       try {
+        const environment = storeProvider === "apple" && "environmentIOS" in purchase
+          ? purchase.environmentIOS : undefined;
         const result = await apiFetch<NativeVerification>("/api/v1/subscription/native/verify", {
-          method: "POST", body: JSON.stringify({ provider: storeProvider, reference })
+          method: "POST", body: JSON.stringify({ provider: storeProvider, reference,
+            ...(environment === "Sandbox" || environment === "Production" ? { environment } : {}) })
         });
         if (!valid()) return;
         if (!result.verified) throw new Error("Purchase verification was not completed.");

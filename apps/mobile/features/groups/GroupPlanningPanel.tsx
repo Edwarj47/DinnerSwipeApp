@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocalSearchParams } from "expo-router";
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { Button } from "@/components/Button";
+import { KeyboardFormView } from "@/components/KeyboardFormView";
 import { SearchField } from "@/components/SearchField";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { useThemeColors, useThemedStyles, ThemeColors } from "@/components/theme";
@@ -133,14 +134,14 @@ function ProposalList({ household }: { household: Household }) {
     {mutate.error && !decision && !requestOpen ? <Text accessibilityRole="alert" style={styles.error}>{mutate.error.message}</Text> : null}
     <RecipePicker householdId={household.id} title="Request a shared recipe" visible={requestOpen} busy={mutate.isPending} error={mutate.error?.message} onClose={() => setRequestOpen(false)} onSelect={recipe => mutate.mutate({ path: "/proposals", body: { recipe_id: recipe.id } })} />
     <Modal visible={!!decision} transparent animationType="fade" onRequestClose={() => { if (!mutate.isPending) setDecision(null); }}>
-      <View style={styles.backdrop}><View style={styles.modal} accessibilityViewIsModal><ScrollView contentContainerStyle={styles.section} keyboardShouldPersistTaps="handled">
+      <KeyboardFormView active={!!decision} style={styles.backdrop}><View style={styles.modal} accessibilityViewIsModal><ScrollView contentContainerStyle={styles.section} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <Text style={styles.heading}>Approve meal</Text><Text style={styles.name}>{decision?.recipe.name}</Text>
         <DaySelection days={days} value={day} disabled={mutate.isPending} onChange={setDay} />
         <Text style={styles.label}>Total group servings</Text><TextInput accessibilityLabel="Total group servings" keyboardType="number-pad" value={servings} onChangeText={setServings} style={styles.input} />
         <Button label="Add to group week" icon="checkmark" variant="primary" disabled={mutate.isPending || !/^\d+$/.test(servings) || Number(servings) < 1 || Number(servings) > 30} onPress={() => { if (decision) mutate.mutate({ path: `/proposals/${decision.id}/decision`, body: { action: "approve", slot_date: day, servings: Number(servings) } }); }} />
         <Button label="Cancel" icon="close" disabled={mutate.isPending} onPress={() => setDecision(null)} />
         {mutate.error ? <Text accessibilityRole="alert" style={styles.error}>{mutate.error.message}</Text> : null}
-      </ScrollView></View></View>
+      </ScrollView></View></KeyboardFormView>
     </Modal>
   </View>;
 }

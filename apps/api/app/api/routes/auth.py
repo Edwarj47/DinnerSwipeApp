@@ -48,6 +48,7 @@ from app.schemas.common import (
     TokenPair,
     VerifyEmailRequest,
 )
+from app.services.account_preferences import STARTER_RECIPES_KEY
 from app.services.auth_tokens import (
     invalidate_user_sessions,
     issue_refresh_token,
@@ -105,7 +106,10 @@ def register(
 
         db.add(ComplimentaryPremiumAccess(user_id=user.id, offer_key=WELCOME_OFFER))
     db.add(HouseholdMember(household_id=household.id, user_id=user.id, role="owner"))
-    db.add(UserProfile(user_id=user.id, household_id=household.id))
+    db.add(UserProfile(
+        user_id=user.id, household_id=household.id,
+        notification_preferences={STARTER_RECIPES_KEY: False},
+    ))
     db.add(
         AuditEvent(
             user_id=user.id,
@@ -233,11 +237,13 @@ def status_route(current_user: CurrentUser, response: Response) -> AuthStatus:
 
 
 @router.post("/resend-verification")
-def resend_verification(current_user: CurrentUser, db: DbDep) -> dict[str, object]:
+def resend_verification(request: Request, current_user: CurrentUser, db: DbDep) -> dict[str, object]:
     if current_user.email_verified:
         return {"status": "already_verified", "sent": False}
+    check_auth_rate_limit(request, "resend_verification", current_user.id,
+                          subject_limit=3, window_seconds=300)
     sent = create_email_verification(db, current_user)
-    return {"status": "sent" if sent else "smtp_not_configured", "sent": sent}
+    return {"status": "sent" if sent else "delivery_failed", "sent": sent}
 
 
 @router.post("/verify-email")

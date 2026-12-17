@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Easing, Modal, Platform, StyleProp, StyleSheet, useWindowDimensions, View, ViewStyle } from "react-native";
+import { KeyboardFormView } from "./KeyboardFormView";
 
 type Props = {
   children: ReactNode;
@@ -54,18 +55,21 @@ export function BottomSheetModal({ children, visible = true, onRequestClose, she
 
   return <Modal testID="bottom-sheet-modal" visible={visible || present} transparent animationType="none"
     onRequestClose={() => { if (visible) onRequestClose(); }}>
-    <View testID="bottom-sheet-container" style={styles.container} pointerEvents={visible ? "auto" : "none"}
+    <View testID="bottom-sheet-container" style={styles.root} pointerEvents={visible ? "auto" : "none"}
       accessibilityElementsHidden={!visible} importantForAccessibility={visible ? "auto" : "no-hide-descendants"}>
       <Animated.View testID="bottom-sheet-backdrop" pointerEvents="none" importantForAccessibility="no"
         style={[StyleSheet.absoluteFill, { backgroundColor: backdropColor, opacity: progress }]} />
+      <KeyboardFormView style={styles.container} active={visible}>
       <Animated.View testID="bottom-sheet-panel" accessibilityViewIsModal
         style={[sheetStyle, { transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }) }] }]}>
         {children}
       </Animated.View>
+      </KeyboardFormView>
     </View>
   </Modal>;
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   container: { flex: 1, justifyContent: "flex-end", alignItems: "center" }
 });

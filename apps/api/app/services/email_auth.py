@@ -7,6 +7,7 @@ import secrets
 import smtplib
 from datetime import datetime, timedelta
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 
 import structlog
 from fastapi import HTTPException
@@ -69,6 +70,8 @@ def _send_html_email(to_email: str, subject: str, html: str, text: str) -> bool:
     message["Subject"] = subject
     message["From"] = f"{settings.email_from_name} <{settings.email_from}>"
     message["To"] = to_email
+    message["Date"] = formatdate(localtime=False)
+    message["Message-ID"] = make_msgid(domain=settings.email_from.rsplit("@", 1)[-1])
     message.set_content(text)
     message.add_alternative(html, subtype="html")
     if settings.email_smtp_use_ssl:

@@ -2,7 +2,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { RecipePhoto } from "@/features/recipes/RecipePhoto";
-import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { FlatList, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { KeyboardFormView } from "@/components/KeyboardFormView";
 
 import { Button } from "@/components/Button";
 import { SearchField } from "@/components/SearchField";
@@ -91,7 +92,7 @@ function GroupRecipePicker({ household, onClose, onShared }: {
     </Pressable>;
   };
   return <Modal visible transparent animationType="fade" onRequestClose={close}>
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.backdrop}>
+    <KeyboardFormView style={styles.backdrop}>
       <View style={[styles.panel, { height: Math.min(height * 0.88, 720) }]} accessibilityViewIsModal>
         <View style={styles.header}>
           <View style={styles.copy}><Text style={styles.title}>Share recipes</Text><Text numberOfLines={2} style={styles.meta}>{household.name}</Text></View>
@@ -130,14 +131,14 @@ function GroupRecipePicker({ household, onClose, onShared }: {
             disabled={!count || share.isPending || (selectAll && (recipes.isFetching || recipes.isError))} onPress={() => share.mutate()} />
         </View>
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardFormView>
   </Modal>;
 }
 
 const createStyles = (Colors: ThemeColors) => StyleSheet.create({
   section: { gap: 8 }, success: { color: Colors.basil, fontWeight: "600", lineHeight: 22 },
   backdrop: { flex: 1, padding: 16, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.45)" },
-  panel: { width: "100%", maxWidth: 560, borderRadius: 8, backgroundColor: Colors.surface, overflow: "hidden" },
+  panel: { width: "100%", maxWidth: 560, maxHeight: "100%", borderRadius: 8, backgroundColor: Colors.surface, overflow: "hidden" },
   header: { flexDirection: "row", gap: 12, alignItems: "center", padding: 18, paddingBottom: 12 },
   title: { fontSize: 20, fontWeight: "800", color: Colors.ink }, copy: { flex: 1, minWidth: 0 },
   meta: { color: Colors.muted, fontSize: 13, lineHeight: 20 },

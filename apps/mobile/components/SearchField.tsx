@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { StyleProp, StyleSheet, TextInput, TextInputInstance, TextInputProps, View, ViewStyle } from "react-native";
+import { Keyboard, StyleProp, StyleSheet, TextInput, TextInputInstance, TextInputProps, View, ViewStyle } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Button } from "./Button";
@@ -19,6 +19,7 @@ export function SearchField({ value, onChangeText, editable = true, containerSty
   return <View style={[styles.field, containerStyle]}>
     {showSearchIcon ? <Ionicons name="search-outline" size={20} color={Colors.muted} style={styles.searchIcon} /> : null}
     <TextInput {...props} ref={input} value={value} editable={editable} onChangeText={onChangeText}
+      returnKeyType={props.returnKeyType ?? "search"} onSubmitEditing={props.onSubmitEditing ?? Keyboard.dismiss}
       placeholder={props.placeholder ?? "Search..."} placeholderTextColor={props.placeholderTextColor ?? Colors.muted}
       autoCapitalize={props.autoCapitalize ?? "none"} clearButtonMode="never" style={[styles.input, style]} />
     <View style={styles.clear}>

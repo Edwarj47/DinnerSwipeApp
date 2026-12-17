@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.entities import Recipe, UserProfile
+from app.models.entities import Recipe, User, UserProfile
 from app.services.recipes import COMPLETED_FEEDBACK_KEY
 
 
@@ -74,6 +74,9 @@ def test_bulk_completion_is_private_atomic_and_preserves_feedback(
     owned = db_session.get(Recipe, ids[0])
     assert owned
     owned.owner_user_id = None
+    # Model an existing starter-library account; new registrations now start empty.
+    other_user = db_session.query(User).filter_by(email="review-complete@example.com").one()
+    other_user.profile.notification_preferences = {}
     db_session.commit()
     assert not client.get(f"/api/v1/recipes/{ids[0]}", headers=other_headers).json()[
         "feedback_completed"

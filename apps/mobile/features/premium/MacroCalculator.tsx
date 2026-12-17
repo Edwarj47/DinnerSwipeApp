@@ -2,7 +2,8 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Crypto from "expo-crypto";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { AppState, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardFormView } from "@/components/KeyboardFormView";
 import { Button } from "@/components/Button";
 import { SearchField } from "@/components/SearchField";
 import { useThemeColors, useThemedStyles, ThemeColors } from "@/components/theme";
@@ -221,7 +222,7 @@ export function MacroCalculator({ calculationId, onClose, onSaved, initialRows, 
   }
 
   return <Modal visible transparent animationType="fade" onRequestClose={() => { if (!busy) onClose(); }}>
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.backdrop}>
+    <KeyboardFormView style={styles.backdrop}>
       <View style={styles.sheet} accessibilityViewIsModal>
         <View style={styles.header}><Ionicons name="calculator-outline" size={22} color={Colors.basil} />
           <Text style={styles.heading}>Macro calculator</Text><Button label="" icon="close" accessibilityLabel="Close macro calculator" disabled={!!busy} onPress={onClose} /></View>
@@ -290,7 +291,7 @@ export function MacroCalculator({ calculationId, onClose, onSaved, initialRows, 
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         </ScrollView>
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardFormView>
   </Modal>;
 }
 

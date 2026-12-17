@@ -10,6 +10,7 @@ import { apiFetch } from "@/services/api";
 import { Recipe } from "@/services/types";
 import { GRAMS_PER_OUNCE } from "@/services/weightUnits";
 import { useOfflineStatus } from "@/services/offlineStore";
+import { Colors } from "@/components/theme";
 
 jest.mock("@expo/vector-icons", () => ({ Ionicons: () => null }));
 jest.mock("expo-image", () => ({ Image: () => null }));
@@ -49,6 +50,34 @@ function groceryFixture() {
     { recipe_id: "salad", recipe_name: "Salad", items: [testOnion] }
   ] };
 }
+
+test.each([false, true])("household entry keeps visible labels and examples, with optional amounts=%s", async withAmount => {
+  request.mockImplementation(async path => path.endsWith("/grocery-lists/current") ? { items: [] } : {});
+  const screen = mount(<GroceryScreen />);
+  try {
+    fireEvent.press(await screen.findByLabelText("Add"));
+    for (const label of ["Item name", "Quantity (optional)", "Unit (optional)"]) expect(screen.getByText(label)).toBeTruthy();
+    const fields = [
+      ["Manual item name", "e.g. Paper towels"], ["Manual item quantity", "e.g. 2"], ["Manual item unit", "e.g. rolls"]
+    ];
+    for (const [label, example] of fields) {
+      const input = screen.getByLabelText(label);
+      expect(input.props.placeholder).toBe(example);
+      expect(input.props.placeholderTextColor).toBe(Colors.muted);
+      expect(StyleSheet.flatten(input.props.style).color).toBe(Colors.ink);
+    }
+    expect(screen.getByLabelText("Add household item")).toBeDisabled();
+    fireEvent.changeText(screen.getByLabelText("Manual item name"), " Paper towels ");
+    if (withAmount) {
+      fireEvent.changeText(screen.getByLabelText("Manual item quantity"), "2");
+      fireEvent.changeText(screen.getByLabelText("Manual item unit"), " rolls ");
+    }
+    fireEvent.press(screen.getByLabelText("Add household item"));
+    await screen.findByText("Household item added.");
+    const call = request.mock.calls.find(([path, init]) => path.endsWith("/grocery-lists/current/items") && init?.method === "POST");
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ display_name: "Paper towels", quantity: withAmount ? 2 : null, unit: withAmount ? "rolls" : null, category: "household" });
+  } finally { screen.close(); }
+});
 
 test("delayed grocery saves immediately update every recipe and rapid taps stay ordered", async () => {
   const first = deferred<{ status: string }>();

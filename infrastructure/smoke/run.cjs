@@ -25,6 +25,13 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
       const weeklyWrites = [];
       let showWelcome = false,
         verifyEmail = false;
+      let groupSelected = false, recipeFixture = false, customDifficulties = [];
+      const groupWrites = [];
+      const groceryWrites = [];
+      const team = { id: "meal-team", name: "Meal team", is_personal: false, current_user_role: "owner" };
+      const recipe = { id: "qc-soup", name: "QC group soup", servings: 2, difficulty: "easy", meal_type: "dinner", source_type: "manual",
+        ingredients: [], instructions: [], tags: [], photo_url: null, total_minutes: null, prep_minutes: null,
+        can_edit: true, validation_status: "approved", validation_warnings: [], nutrition: null };
       page.on("pageerror", (error) => errors.push(error.message));
       await context.addInitScript(() => {
         localStorage.setItem("dinnerSwipeWebSession", "1");
@@ -47,6 +54,29 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
             body: JSON.stringify(data),
           });
         if (req.method() !== "GET") {
+          if (p === "/api/v1/grocery-lists/current/items") {
+            const data = req.postDataJSON();
+            assert.deepEqual(data, { display_name: "Paper towels", quantity: 2, unit: "rolls", category: "household" });
+            groceryWrites.push(data);
+            return reply({ id: "qc-household", ...data });
+          }
+          if (p === "/api/v1/auth/resend-verification") return reply({ status: "sent", sent: true });
+          if (p === "/api/v1/profile" && req.method() === "PUT") {
+            const data = req.postDataJSON();
+            customDifficulties = data.notification_preferences.recipe_difficulties ?? [];
+            return reply({ ...data, email: "smoke@example.com",
+              tutorial_completed_at: showWelcome ? null : "2026-11-17",
+              tutorial_version_seen: showWelcome ? null : "2026-11-17" });
+          }
+          if (p === "/api/v1/households/meal-team/switch") {
+            groupSelected = true;
+            return reply(team);
+          }
+          if (p === "/api/v1/households/meal-team/weekly-plans/current/slots") {
+            groupWrites.push(p);
+            assert.equal(req.postDataJSON().recipe_id, recipe.id);
+            return reply({});
+          }
           if (p.startsWith("/api/v1/weekly-plans/")) {
             weeklyWrites.push(p);
             return route.abort();
@@ -73,16 +103,20 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
           return reply({
             user_id: "smoke-user",
             email: "smoke@example.com",
-            email_verified: true,
+            email_verified: !verifyEmail,
             content_automation_enabled: false,
           });
+        if (p === "/api/v1/workouts/status") return reply({ enabled: true });
+        if (p === "/api/v1/workouts/planning-reminders") return reply({ personal: {
+          mode: "manual", reset_day: 0, notify: false, time_zone: "UTC", time_zone_configured: true,
+        }, groups: [] });
         if (p === "/api/v1/profile")
           return reply({
             email: "smoke@example.com",
             household_size: 2,
             allergens: [],
             disliked_ingredients: [],
-            notification_preferences: {},
+            notification_preferences: { recipe_difficulties: customDifficulties },
             appearance_preferences: { accent: "black" },
             experience_preferences: { mode: "nutrition", weight_unit: "kg" },
             tutorial_completed_at: showWelcome ? null : "2026-11-17",
@@ -118,8 +152,10 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
           is_default: true,
           current_user_role: "owner",
         };
-        if (p.endsWith("/households/current")) return reply(group);
-        if (p.endsWith("/households")) return reply([group]);
+        if (p.endsWith("/households/current")) return reply(groupSelected ? team : group);
+        if (p.endsWith("/households")) return reply([group, team]);
+        if (p === "/api/v1/grocery-lists/current") return reply({ items: [], recipe_groups: [], pantry_coverage_version: 1 });
+        if (recipeFixture && p === "/api/v1/recipes" && url.searchParams.get("collection") === "library") return reply([recipe]);
         if (p.endsWith("/weekly-plans/current"))
           return reply({
             id: "smoke-plan",
@@ -204,9 +240,52 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
       await page
         .getByRole("button", { name: "Close settings", exact: true })
         .click();
+      await page.getByRole("button", { name: "Swiping for: Personal", exact: true }).click();
+      const groupSearch = page.getByRole("textbox", { name: "Search groups", exact: true });
+      await groupSearch.fill("Meal team");
+      await page.setViewportSize({ width, height: 360 });
+      await page.waitForTimeout(350);
+      const searchBounds = await groupSearch.boundingBox();
+      assert(searchBounds && searchBounds.y >= 0 && searchBounds.y + searchBounds.height <= 360, "Group search must remain visible in a keyboard-sized viewport");
+      assert.equal(await groupSearch.inputValue(), "Meal team");
+      if (process.env.SMOKE_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-group-search-short.png` });
+      await page.getByRole("radio", { name: "Meal team", exact: true }).click();
+      await page.setViewportSize({ width, height });
+      await page.getByText("Choose a group", { exact: true }).waitFor({ state: "hidden" });
+      recipeFixture = true;
       await page.goto(origin + "/recipes");
+      await page.getByRole("button", { name: "Open QC group soup", exact: true }).click();
+      await page.getByRole("button", { name: "Plan for group", exact: true }).click();
+      await page.getByText("Added to the group week.", { exact: true }).waitFor();
+      assert.deepEqual(groupWrites, ["/api/v1/households/meal-team/weekly-plans/current/slots"]);
+      if (process.env.SMOKE_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-group-recipe-plan.png` });
+      await page.getByRole("button", { name: "Close recipe details", exact: true }).click();
+      groupSelected = false; recipeFixture = false;
+      await page.goto(origin + "/recipes");
+      await page.getByRole("button", { name: "Open settings", exact: true }).click();
+      await page.getByRole("button", { name: "Expand Meals", exact: true }).click();
+      await page.getByRole("textbox", { name: "Custom difficulty", exact: true }).fill("Saved level");
+      await page.getByRole("button", { name: "Add difficulty", exact: true }).click();
+      await page.getByText("Difficulty levels saved.", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Close settings", exact: true }).click();
       await page.getByRole("button", { name: "Add", exact: true }).click();
       await page.getByRole("button", { name: "Manual", exact: true }).click();
+      await page.getByRole("button", { name: "Difficulty: Easy", exact: true }).click();
+      await page.getByRole("radio", { name: "Saved Level", exact: true }).waitFor();
+      await page.getByRole("radio", { name: "Custom", exact: true }).click();
+      await page.getByRole("radio", { name: "Custom", exact: true }).waitFor({ state: "hidden" });
+      await page.getByRole("textbox", { name: "Custom difficulty", exact: true }).scrollIntoViewIfNeeded();
+      assert.equal(await page.getByRole("textbox", { name: "Custom difficulty", exact: true }).inputValue(), "");
+      if (process.env.SMOKE_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-difficulty-custom-empty.png` });
+      await page.getByRole("textbox", { name: "Custom difficulty", exact: true }).fill("My own level");
+      await page.getByRole("button", { name: "Difficulty: Custom", exact: true }).waitFor();
+      await page.getByRole("textbox", { name: "Custom difficulty", exact: true }).scrollIntoViewIfNeeded();
+      assert.equal(await page.getByRole("textbox", { name: "Custom difficulty", exact: true }).inputValue(), "My own level");
+      if (process.env.SMOKE_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-difficulty-choice.png` });
       const requiredWarning = page.getByText("Enter a name and use 1-30 servings.", { exact: true });
       const recipeName = page.getByLabel("Recipe name", { exact: true });
       const servings = page.getByLabel("Servings", { exact: true });
@@ -230,6 +309,30 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
       await servings.fill("4");
       await requiredWarning.waitFor({ state: "hidden" });
       assert.deepEqual(errors, []);
+      await page.goto(origin + "/grocery?mode=add");
+      for (const label of ["Item name", "Quantity (optional)", "Unit (optional)"])
+        await page.getByText(label, { exact: true }).waitFor();
+      const householdName = page.getByRole("textbox", { name: "Manual item name", exact: true });
+      assert.equal(await householdName.getAttribute("placeholder"), "e.g. Paper towels");
+      assert.equal(await page.getByRole("textbox", { name: "Manual item quantity", exact: true }).getAttribute("placeholder"), "e.g. 2");
+      assert.equal(await page.getByRole("textbox", { name: "Manual item unit", exact: true }).getAttribute("placeholder"), "e.g. rolls");
+      const addHousehold = page.getByRole("button", { name: "Add household item", exact: true });
+      assert.equal(await addHousehold.isDisabled(), true);
+      if (process.env.SMOKE_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-grocery-add-empty.png` });
+      await householdName.fill(" Paper towels ");
+      await page.getByRole("textbox", { name: "Manual item quantity", exact: true }).fill("2");
+      await page.getByRole("textbox", { name: "Manual item unit", exact: true }).fill(" rolls ");
+      if (width < 500) await page.setViewportSize({ width, height: 480 });
+      await addHousehold.scrollIntoViewIfNeeded();
+      const addBounds = await addHousehold.boundingBox();
+      assert(addBounds && addBounds.y >= 0 && addBounds.y + addBounds.height <= (width < 500 ? 480 : height), "Grocery Add must stay reachable");
+      if (process.env.SMOKE_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-grocery-add-ready.png` });
+      await addHousehold.click();
+      await page.getByText("Household item added.", { exact: true }).waitFor();
+      assert.equal(groceryWrites.length, 1);
+      await page.setViewportSize({ width, height });
       weeklyFixture = true;
       await page.goto(origin + "/week");
       await page.getByText("QC weekly meal", { exact: true }).waitFor();
@@ -259,11 +362,17 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
         .getByText("What would you like to do first?", { exact: true })
         .waitFor();
       await page
-        .getByRole("button", { name: "Start walkthrough", exact: true })
+        .getByRole("button", { name: "Plan meals", exact: true })
         .click();
       await page
         .getByText("Explore Dinner Swipe", { exact: true })
         .waitFor({ state: "hidden" });
+      await page.getByTestId("tour-callout").waitFor();
+      await page.getByRole("button", { name: "Experience: Nutrition", exact: true }).waitFor();
+      assert.equal((await page.getByText("Switch Nutrition and Workouts", { exact: true }).count()) >= 1, true);
+      if (process.env.SMOKE_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-experience-tour.png` });
+      await page.getByRole("button", { name: "Next tour step", exact: true }).click();
       await page.getByTestId("tour-callout").waitFor();
       assert.equal(
         (await page.getByText("Choose a meal", { exact: true }).count()) >= 1,
@@ -308,6 +417,13 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
           .count(),
         0,
       );
+      await page.getByRole("button", { name: "Resend verification email", exact: true }).click();
+      await page.getByText("Verification email sent. Check your inbox or spam folder.", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Expand Account details", exact: true }).click();
+      await page.getByRole("button", { name: "Resend verification", exact: true }).click();
+      const resendMessages = page.getByText("Verification email sent. Check your inbox or spam folder.", { exact: true });
+      await resendMessages.nth(1).waitFor();
+      await resendMessages.nth(1).scrollIntoViewIfNeeded();
       if (process.env.SMOKE_SCREENSHOTS)
         await page.screenshot({
           path: `${process.env.SMOKE_SCREENSHOTS}/${width}-welcome.png`,

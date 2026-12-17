@@ -499,6 +499,26 @@ class ProfileUpdate(ApiModel):
     preferred_grocery_retailer: GroceryRetailer = "walmart"
     notification_preferences: dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("notification_preferences")
+    @classmethod
+    def validate_recipe_difficulties(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if "recipe_difficulties" not in value:
+            return value
+        labels = value["recipe_difficulties"]
+        if not isinstance(labels, list) or len(labels) > 10:
+            raise ValueError("Use up to 10 custom difficulty levels.")
+        clean: list[str] = []
+        for label in labels:
+            if not isinstance(label, str) or not 1 <= len(label.strip()) <= 32:
+                raise ValueError("Difficulty levels must be 1-32 characters.")
+            label = label.strip()
+            if label.casefold() in {"easy", "medium", "moderate", "hard"} or label.casefold() in {
+                item.casefold() for item in clean
+            }:
+                raise ValueError("Difficulty levels must be unique.")
+            clean.append(label)
+        return {**value, "recipe_difficulties": clean}
+
 
 class PantryCoverageIn(ApiModel):
     coverage_mode: Literal["legacy", "enough", "quantity"] = "legacy"

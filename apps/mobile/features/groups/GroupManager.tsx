@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { Button } from "@/components/Button";
+import { KeyboardFormView } from "@/components/KeyboardFormView";
 import { useTransientMessage } from "@/components/useTransientMessage";
 import { Colors } from "@/components/theme";
 import { apiFetch } from "@/services/api";
@@ -74,7 +75,7 @@ export function GroupManager({ current }: { current?: Household }) {
     </View>
     {switchGroup.error ? <Text accessibilityRole="alert" style={styles.error}>{switchGroup.error.message}</Text> : null}
     {action ? <Modal visible transparent animationType="fade" onRequestClose={close}>
-      <View style={styles.backdrop}><View style={styles.modal} accessibilityViewIsModal><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalContent}>
+      <KeyboardFormView style={styles.backdrop}><View style={styles.modal} accessibilityViewIsModal><ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.modalContent}>
         <View style={styles.heading}><Text style={styles.title}>{action === "leave" ? "Leave this group?" : action === "invite" ? "Invite to your group" : action === "create" ? "Create a group" : "Join a group"}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close group dialog" disabled={busy} onPress={close} style={styles.close}><Ionicons name="close" size={24} color={Colors.ink} /></Pressable></View>
         {(action === "create" || action === "join") && full ? <>
           <Text style={styles.meta}>Basic includes a private kitchen and one shared group. Premium lets you create or join unlimited groups.</Text>
@@ -103,7 +104,7 @@ export function GroupManager({ current }: { current?: Household }) {
         </> : null}
         {status ? <Text accessibilityLiveRegion="polite" style={styles.meta}>{status}</Text> : null}
         {create.error || rotate.error ? <Text accessibilityRole="alert" style={styles.error}>{(create.error ?? rotate.error)?.message}</Text> : null}
-      </ScrollView></View></View>
+      </ScrollView></View></KeyboardFormView>
     </Modal> : null}
   </View>;
 }

@@ -93,6 +93,28 @@ test("an optional account name saves independently and refreshes owner metadata"
   } finally { screen.close(); }
 });
 
+test("saving a difficulty level preserves unsaved meal preference fields", async () => {
+  const original = request.getMockImplementation()!;
+  let current = { household_size: 2, allergens: [], disliked_ingredients: [], notification_preferences: {} };
+  request.mockImplementation(async (path, init) => {
+    if (path === "/api/v1/profile") {
+      if (init?.method === "PUT") current = JSON.parse(String(init.body));
+      return { ...current };
+    }
+    return original(path, init);
+  });
+  const screen = mount(<UserSettingsPanel initialSection="meals" />);
+  try {
+    await waitFor(() => expect(screen.getByLabelText("Default servings").props.value).toBe("2"));
+    fireEvent.changeText(screen.getByLabelText("Default servings"), "5");
+    fireEvent.changeText(screen.getByLabelText("Custom difficulty"), "Weekend project");
+    fireEvent.press(screen.getByLabelText("Add difficulty"));
+    await screen.findByText("Difficulty levels saved.");
+    expect(screen.getByLabelText("Default servings").props.value).toBe("5");
+    expect(current.household_size).toBe(2);
+  } finally { screen.close(); }
+});
+
 test("reopening Account leaves every child collapsed until selected", async () => {
   const screen = mount(<UserSettingsPanel initialSection="account" />);
   try {
