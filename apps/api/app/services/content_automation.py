@@ -663,7 +663,7 @@ def overview(db: Session, user: User, *, now: datetime | None = None) -> dict[st
 def batch_detail(db: Session, user: User, batch_id: str) -> dict[str, Any]:
     batch = _owned_batch(db, user.id, batch_id)
     rows = _batch_candidates(db, batch)
-    result = _summary(batch, rows) | {"recipes": [], "workouts": []}
+    result: dict[str, Any] = _summary(batch, rows) | {"recipes": [], "workouts": []}
     for row in rows:
         source = row.payload.get("photo_url")
         media = private_media.local_object(db, source) if source else None

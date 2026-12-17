@@ -22,7 +22,7 @@ from app.schemas.workouts import TemplateInput
 from app.services import content_workout_sources as sources
 from app.services.content_automation import canonical_source, content_fingerprint, source_identity
 
-RAW = json.loads(sources.CATALOG_PATH.read_text(encoding="utf-8"))
+RAW: dict[str, Any] = json.loads(sources.CATALOG_PATH.read_text(encoding="utf-8"))
 
 
 @pytest.fixture()

@@ -148,7 +148,7 @@ def stage(
     kind: Kind = "recipe",
     **changes: Any,
 ) -> ContentCandidate:
-    values = {
+    values: dict[str, Any] = {
         "payload": recipe_payload(photo, index)
         if kind == "recipe"
         else workout_payload(photo, index),
@@ -1480,7 +1480,7 @@ def test_account_export_whitelists_nested_payload_and_excludes_operational_secre
     secret = "private-provider-credential-sentinel"
     signed = f"{photo}?token=private-signed-token-sentinel"
     unsafe = {"photo_url": signed, "storage_key": media.storage_key, "provider_credentials": secret}
-    payload = copy.deepcopy(candidate.payload) | unsafe | {"source_url": signed}
+    payload: dict[str, Any] = copy.deepcopy(candidate.payload) | unsafe | {"source_url": signed}
     for child in ("ingredients", "instructions", "exercises"):
         for item in payload.get(child, []):
             item.update(unsafe)
