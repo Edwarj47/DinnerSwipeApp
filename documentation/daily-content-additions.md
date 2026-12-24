@@ -1,5 +1,18 @@
 # Private Daily Additions
 
+## Retired: 2026-12-24
+
+The campaign completed on November 23, 2026. The production timer and service
+were disabled and archived, and the owner enrollment was removed from the saved
+configuration. The existing API process can still show the review section until
+the next approved API recreation. The subsequent owner-requested cleanup
+removed the completed campaign, its pending candidates, discovered links
+and unreferenced preview photos. No content was published. The separate
+nutrition refresh job is unrelated and was left unchanged.
+
+The setup commands below are historical. Do not reinstall the timer or restore
+the owner setting during routine releases.
+
 ## Scope
 
 Daily additions is a private pilot, disabled by default. Only the existing account
@@ -160,9 +173,9 @@ of these files; record and verify the actual campaign dates and timer state at r
 - No production migration, campaign enrollment or daily timer activation has been
   performed as part of these checks. Existing production records remain untouched.
 
-## Live Status: 2026-10-20
+## Historical Launch: 2026-10-20
 
-The collect-only campaign is now active for October 20 through November 23, with
+The collect-only campaign ran from October 20 through November 23, with
 35 dated runs at 06:00 America/New_York. The first batch contains five complete
 recipes and five complete workouts, all pending, with zero publication links.
 Discovery is also deployed: its first live run saved five new recipe source links

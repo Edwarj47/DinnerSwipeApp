@@ -92,17 +92,14 @@ authorization. Failures are surfaced instead of silently changing scope or
 subscriptions. An IP authorization failure does not establish that Basic lacks
 food search or macro access.
 
-## Daily Task
+## On-demand Lookup
 
-`dinner-swipe-nutrition-daily.timer` schedules the task at 4:15 AM
-America/New_York with up to five minutes of jitter and persistent missed-run
-handling. The date lease prevents overlapping/repeated daily scans.
-
-The job refreshes only foods used by Dinner Swipe accounts within the past
-30 days whose last detail observation is at least 23 hours old. It prioritizes
-recent use and stops at the shared background quota or a ten-minute work limit.
-There are no random search seeds, ID-range sweeps, or catalog crawls. With no
-recorded selections the job completes without fetching foods.
+The daily refresh was retired on 2026-12-24. Its separate process could
+update identifiers but could not warm the API's in-memory nutrition cache.
+The VPS timer and service were archived. Keep `FATSECRET_REFRESH_ENABLED=false`
+and do not reinstall the units or schedule the legacy launcher during releases.
+Food search, serving details and calculator requests use the API directly.
+The in-process cache expiry sweep and existing refresh history are unchanged.
 
 Automated catalog discovery/indexing is disabled. FatSecret's terms restrict
 automated retrieval/indexing independently of the daily rate limit. Written
@@ -112,29 +109,20 @@ adding a discovery crawler. Staying under 5,000 calls alone is not permission.
 ## Operations
 
 Credentials live in Git-ignored `.env.fatsecret`, mode 0600. The optional Compose
-environment file is loaded only by the API. The dedicated daily task reads the
-same file server-side; credentials are not embedded in commands or image layers.
+environment file is loaded only by the API. Credentials are not embedded in
+commands or image layers.
 Since credentials were supplied in chat, rotate them through the provider's
 dashboard and replace this file when practical. Do not print or commit them.
 
-Run status or authentication checks with:
+Check the usage budget in the running API without invoking a refresh:
 
 ```bash
-bash infrastructure/scripts/run-nutrition-job.sh --status
-bash infrastructure/scripts/run-nutrition-job.sh --verify-auth
-systemctl status dinner-swipe-nutrition-daily.timer
-journalctl -u dinner-swipe-nutrition-daily.service
+docker exec dinner-swipe-api python -m app.workers.nutrition_daily --status
 ```
 
-The timer uses `dinner-swipe-api:nutrition`, a tested nutrition-only snapshot of
-the previously deployed source plus this subsystem. Pending group UI/default
-changes are deliberately excluded. Future releases should refresh the job image
-along with the API after testing; never replace it with a development image.
-
-Rollback disables the timer and restores the retained prior API image. Leave
-the additive schema intact; do not restore an old database over newer customer
-activity or run a destructive downgrade. Private backups and migration evidence
-are under `backups/nutrition-*`.
+Reactivation requires explicit approval and a verified job image. The old
+`dinner-swipe-api:nutrition` image was missing when the job was retired.
+No database restore or schema change is needed.
 
 ## Activation Evidence
 
