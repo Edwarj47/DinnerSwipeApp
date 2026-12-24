@@ -24,6 +24,7 @@ from app.services.account_preferences import (
     display_name,
 )
 from app.services.billing import is_premium_access_active
+from app.services.group_permissions import can_share, grocery_access, lock_membership, policy
 from app.services.parsing import normalize_name
 from app.services.recipes import (
     accessible_recipes_query,
@@ -51,7 +52,9 @@ def ensure_invite_code(db: Session, household: Household) -> str:
     return household.invite_code
 
 
-def current_household(db: Session, user: User, household_id: str | None = None) -> Household:
+def current_household(
+    db: Session, user: User, household_id: str | None = None, *, management: bool = False
+) -> Household:
     if household_id == "current":
         household_id = None
     household_id = household_id or (user.profile.household_id if user.profile else None)
@@ -60,11 +63,13 @@ def current_household(db: Session, user: User, household_id: str | None = None) 
     household = db.get(Household, household_id)
     if not household or not current_member(db, user, household):
         raise HTTPException(status_code=404, detail="Household not found")
+    if not management and household.sharing_scope == "workouts":
+        raise HTTPException(status_code=404, detail="Meal group not found")
     return household
 
 
 def serialize_household(db: Session, user: User, household_id: str | None = None) -> dict[str, Any]:
-    household = current_household(db, user, household_id)
+    household = current_household(db, user, household_id, management=True)
     member = current_member(db, user, household)
     invite_code = (
         ensure_invite_code(db, household)
@@ -83,6 +88,11 @@ def serialize_household(db: Session, user: User, household_id: str | None = None
     return {
         "id": household.id,
         "name": household.name,
+        "sharing_scope": household.sharing_scope,
+        "permissions": policy(household).model_dump(),
+        "grocery_access": grocery_access(household, member.role) if member else "none",
+        "is_workout_current": (user.profile.notification_preferences or {}).get("workout_group_id")
+        == household.id,
         "is_personal": household.is_personal,
         "is_default": household.id == (configured_default_group(user) or user.profile.household_id),
         "owner": {"id": owner.id, "email": owner.email, "name": display_name(owner)}
@@ -132,18 +142,45 @@ def require_group_capacity(db: Session, user: User) -> None:
         )
 
 
-def create_household(db: Session, user: User, name: str) -> dict[str, Any]:
+def select_workout_group(user: User, household: Household) -> None:
+    if household.sharing_scope == "nutrition":
+        raise HTTPException(status_code=404, detail="Workout group not found")
+    user.profile.notification_preferences = {
+        **(user.profile.notification_preferences or {}),
+        "workout_group_id": household.id,
+    }
+
+
+def switch_workout_group(db: Session, user: User, household_id: str) -> dict[str, Any]:
+    household = current_household(db, user, household_id, management=True)
+    select_workout_group(user, household)
+    db.commit()
+    return serialize_household(db, user, household.id)
+
+
+def create_household(
+    db: Session,
+    user: User,
+    name: str,
+    sharing_scope: str = "both",
+    select_for_workouts: bool = False,
+) -> dict[str, Any]:
     name = name.strip()
     if not name:
         raise HTTPException(status_code=422, detail="Enter a group name.")
     require_group_capacity(db, user)
-    household = Household(name=name, invite_code=generate_invite_code(db))
+    household = Household(
+        name=name, sharing_scope=sharing_scope, invite_code=generate_invite_code(db)
+    )
     db.add(household)
     db.flush()
     db.add(HouseholdMember(household_id=household.id, user_id=user.id, role="owner"))
-    user.profile.household_id = household.id
+    if sharing_scope == "workouts" or select_for_workouts:
+        select_workout_group(user, household)
+    else:
+        user.profile.household_id = household.id
     db.commit()
-    return serialize_household(db, user)
+    return serialize_household(db, user, household.id)
 
 
 def switch_household(db: Session, user: User, household_id: str) -> dict[str, Any]:
@@ -208,7 +245,7 @@ def restore_default_household(db: Session, user: User) -> None:
 
 def leave_household(db: Session, user: User, household_id: str) -> dict[str, Any]:
     db.scalar(select(User).where(User.id == user.id).with_for_update())
-    household = current_household(db, user, household_id)
+    household = current_household(db, user, household_id, management=True)
     db.scalar(select(Household).where(Household.id == household.id).with_for_update())
     if household.is_personal:
         raise HTTPException(status_code=400, detail="Your private kitchen stays with your account.")
@@ -244,6 +281,8 @@ def leave_household(db: Session, user: User, household_id: str) -> dict[str, Any
         household.invite_code = None
     if user.profile.household_id == household.id:
         user.profile.household_id = kitchen.id
+    if (user.profile.notification_preferences or {}).get("workout_group_id") == household.id:
+        select_workout_group(user, kitchen)
     if configured_default_group(user) == household.id:
         user.profile.notification_preferences = {
             **(user.profile.notification_preferences or {}),
@@ -260,7 +299,12 @@ def preview_invite(db: Session, invite_code: str) -> dict[str, Any]:
         .select_from(HouseholdMember)
         .where(HouseholdMember.household_id == household.id)
     )
-    return {"id": household.id, "name": household.name, "member_count": count}
+    return {
+        "id": household.id,
+        "name": household.name,
+        "member_count": count,
+        "sharing_scope": household.sharing_scope,
+    }
 
 
 def find_invited_household(db: Session, invite_code: str, *, lock: bool = False) -> Household:
@@ -277,7 +321,7 @@ def find_invited_household(db: Session, invite_code: str, *, lock: bool = False)
 
 
 def rotate_invite(db: Session, user: User, household_id: str) -> dict[str, Any]:
-    household = current_household(db, user, household_id)
+    household = current_household(db, user, household_id, management=True)
     db.scalar(select(Household).where(Household.id == household.id).with_for_update())
     require_owner(db, user, household)
     if household.is_personal:
@@ -362,11 +406,13 @@ def share_recipes(
         if not user.profile or not user.profile.household_id:
             raise HTTPException(status_code=404, detail="Choose a shared group.")
         target_id = user.profile.household_id
-    household = db.scalar(select(Household).where(Household.id == target_id).with_for_update())
-    if not household or household.is_personal or not current_member(db, user, household):
+    household, member = lock_membership(db, user, target_id)
+    if household.is_personal or household.sharing_scope == "workouts":
         raise HTTPException(
             status_code=404, detail="Choose one of your own recipes and a shared group."
         )
+    if not can_share(household, member.role):
+        raise HTTPException(403, "Recipe sharing is turned off for members.")
     query = own_shareable_recipes(user, q if select_all else "")
     selected_ids = set(recipe_ids)
     if select_all:
@@ -404,7 +450,9 @@ def share_recipe(db: Session, user: User, household_id: str, recipe_id: str) -> 
     return {"shared": True}
 
 
-def join_household(db: Session, user: User, invite_code: str) -> dict[str, Any]:
+def join_household(
+    db: Session, user: User, invite_code: str, select_for_workouts: bool = False
+) -> dict[str, Any]:
     db.scalar(select(User).where(User.id == user.id).with_for_update())
     household = find_invited_household(db, invite_code, lock=True)
     existing = db.scalar(
@@ -415,10 +463,12 @@ def join_household(db: Session, user: User, invite_code: str) -> dict[str, Any]:
     if not existing:
         require_group_capacity(db, user)
         db.add(HouseholdMember(household_id=household.id, user_id=user.id, role="member"))
-    if user.profile:
+    if household.sharing_scope == "workouts" or select_for_workouts:
+        select_workout_group(user, household)
+    elif user.profile:
         user.profile.household_id = household.id
     db.commit()
-    return serialize_household(db, user)
+    return serialize_household(db, user, household.id)
 
 
 def update_household_settings(
@@ -453,7 +503,7 @@ def transfer_household_owner(
         raise HTTPException(404, "Target member not found in this group")
     if not target_user.is_active:
         raise HTTPException(409, "Choose an active member before transferring ownership.")
-    household = current_household(db, user, household_id)
+    household = current_household(db, user, household_id, management=True)
     db.scalar(select(Household).where(Household.id == household.id).with_for_update())
     current = require_owner(db, user, household)
     target = db.scalar(

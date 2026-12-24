@@ -1,10 +1,38 @@
 # Group Planning
 
-Implementation status: complete, pushed and deployed in release 23. The new
-Android APK is finished and artifact-verified; deployment evidence is tracked in
-[the release record](group-ui-release-23.md).
+Release 23 is the [previous baseline](group-ui-release-23.md). The following
+role, Encore, tagging and grocery changes are local, not yet released.
 
-## User Flow
+## Access and Discover acceptance checks
+
+1. As owner, open the selected group's **Roles & access**. Promote two people to
+   admin. Only the owner can assign roles, transfer ownership, change safety
+   rules or grant admin privileges. Test each group separately.
+2. Admins can share recipes and workouts and edit groceries by default. Delegate
+   meal planning, workout planning and management of member permissions separately.
+   Members can propose and vote; sharing their own recipes or workouts is opt-in.
+3. Check **Off**, **View** and **Edit** on both groceries and pantry. Admins
+   managing member settings cannot grant more grocery access than they have.
+   Downgrade an editor while offline; after reconnect, the server must reject
+   queued edits. Already downloaded data cannot be recalled while disconnected.
+4. Use **Tag recipes** to add or remove comma-separated tags on owned recipes.
+   In Discover, select multiple tags: any match qualifies within the enabled
+   meal categories. Check that switching kitchens clears the filter.
+5. Finish the deck and choose **Bring back favorites**. Past picks and favorites
+   can return, plus recipes other current members liked this week. Count each
+   other member once for a positive swipe, excluding skips, hides and undone
+   swipes. Check that hidden or already planned meals and your own active
+   proposals do not return. Finish the second pass or reshuffle.
+6. Add "2 (15 oz) cans of black beans". Check the amount stays in the app and
+   the store search sends only "black beans". These are search links, not carts.
+
+Before rollout, tell owners that **existing groups** without a saved policy also
+default to member grocery access off. Rules live in the group's planning settings.
+Stage the API before clients; verify both platforms against the same test group.
+If rolling back, preserve role enforcement: an older API can restore broad member
+access. Do not downgrade just the server while the new clients are in use.
+
+## Release 23 baseline (superseded where noted above)
 
 - Discover, This Week and Grocery share the account's selected kitchen. The
   searchable bottom-sheet picker shows My Kitchen and joined groups, with roles.

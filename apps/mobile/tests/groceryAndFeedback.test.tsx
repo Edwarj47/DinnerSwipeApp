@@ -4,6 +4,7 @@ import { StyleSheet } from "react-native";
 
 import GroceryScreen from "@/app/(tabs)/grocery";
 import RecipesScreen from "@/app/(tabs)/recipes";
+import { RecipeLibrarySection } from "@/features/recipes/RecipeLibrarySection";
 import { ManualRecipePanel } from "@/features/recipes/ManualRecipePanel";
 import { PantryCoverageEditor } from "@/features/grocery/PantryCoverageEditor";
 import { apiFetch } from "@/services/api";
@@ -45,7 +46,7 @@ function deferred<T>() {
 }
 const testOnion = { id: "onion", display_name: "Red onion", quantity: 3, unit: null, category: "produce", is_checked: false, match_status: "search_link" };
 function groceryFixture() {
-  return { items: [testOnion], recipe_groups: [
+  return { view: "recipe", items: [testOnion], recipe_groups: [
     { recipe_id: "tacos", recipe_name: "Tacos", items: [testOnion] },
     { recipe_id: "salad", recipe_name: "Salad", items: [testOnion] }
   ] };
@@ -73,7 +74,7 @@ test.each([false, true])("household entry keeps visible labels and examples, wit
       fireEvent.changeText(screen.getByLabelText("Manual item unit"), " rolls ");
     }
     fireEvent.press(screen.getByLabelText("Add household item"));
-    await screen.findByText("Household item added.");
+    await screen.findByText("Item added.");
     const call = request.mock.calls.find(([path, init]) => path.endsWith("/grocery-lists/current/items") && init?.method === "POST");
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ display_name: "Paper towels", quantity: withAmount ? 2 : null, unit: withAmount ? "rolls" : null, category: "household" });
   } finally { screen.close(); }
@@ -97,7 +98,7 @@ test("delayed grocery saves immediately update every recipe and rapid taps stay 
       fireEvent.press(screen.getAllByRole("checkbox")[1]);
     });
     expect(screen.getAllByRole("checkbox").every(row => row.props.accessibilityState.checked)).toBe(true);
-    expect(screen.getByText("0 left to grab • Walmart links")).toBeTruthy();
+    expect(screen.getByText("0 left to grab")).toBeTruthy();
     await waitFor(() => expect(writes).toBe(1));
     act(() => screen.client.setQueryData(["grocery"], groceryFixture()));
     expect(screen.getAllByRole("checkbox").every(row => row.props.accessibilityState.checked)).toBe(true);
@@ -228,9 +229,12 @@ test("grocery groups start expanded, collapse individually and share checks and 
   });
   const screen = mount(<GroceryScreen />);
   try {
+    await screen.findByText("Produce");
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    fireEvent.press(screen.getByLabelText("Recipe"));
     await screen.findByText("Recipe: 2");
     expect(screen.getByText("Recipe: 1")).toBeTruthy();
-    expect(screen.getAllByText("Buy total: 3")).toHaveLength(2);
+    expect(screen.getAllByText("3")).toHaveLength(2);
     expect(screen.queryByText(/search_link/)).toBeNull();
     fireEvent.press(screen.getByLabelText("Collapse Tacos"));
     expect(screen.queryByText("Recipe: 2")).toBeNull();
@@ -451,5 +455,48 @@ test("pantry ounce entry converts back to the existing grocery weight unit", asy
     const payload = JSON.parse(String(request.mock.calls[0][1]?.body));
     expect(payload.unit).toBe("g");
     expect(payload.quantity).toBe(2 * GRAMS_PER_OUNCE);
+  } finally { screen.close(); }
+});
+
+
+test.each(["view", "none"])("group grocery access %s blocks edits and hides restricted lists", async access => {
+  request.mockImplementation(async path => {
+    if (path === "/api/v1/households/current") return { id: "family", name: "Home", current_user_role: "member", grocery_access: access };
+    if (path.endsWith("grocery-lists/current")) return { items: [{ ...testOnion, retailer_search_url: "https://www.walmart.com/search?q=onion" }] };
+    return [];
+  });
+  const screen = mount(<GroceryScreen />);
+  try {
+    if (access === "none") {
+      await screen.findByText(/access is off/);
+      expect(request.mock.calls.some(([path]) => path.includes("grocery-lists"))).toBe(false);
+    } else {
+      await screen.findByLabelText("Search Walmart for Red onion");
+      expect(screen.getByRole("checkbox", { name: "Red onion" })).toBeDisabled();
+      expect(screen.queryByLabelText("Put Red onion in pantry")).toBeNull();
+    }
+    expect(screen.queryByLabelText("Regenerate groceries")).toBeNull();
+    expect(screen.queryByLabelText("Add")).toBeNull();
+  } finally { screen.close(); }
+});
+
+test.each(["add", "remove"])("batch %s tags only submits selected, editable recipes", async action => {
+  const recipes = ["Soup", "Wrap", "Shared"].map(name => ({ id: name, name, can_edit: name !== "Shared", tags: ["quick"] }));
+  request.mockImplementation(async path => path.endsWith("/tags") ? { changed: 2 } : recipes);
+  const screen = mount(<RecipeLibrarySection collection="library" q="" onOpen={jest.fn()} onActions={jest.fn()} />);
+  try {
+    fireEvent.press(await screen.findByLabelText("Tag recipes"));
+    expect(screen.queryByLabelText("Select Shared")).toBeNull();
+    fireEvent.press(screen.getByLabelText("Select Soup"));
+    fireEvent.press(screen.getByLabelText("Select Wrap"));
+    if (action === "remove") {
+      fireEvent.press(screen.getByLabelText("Remove tags"));
+      fireEvent.press(screen.getByLabelText("quick"));
+    } else fireEvent.changeText(screen.getByLabelText("Recipe tags"), "Weeknight, weeknight");
+    fireEvent.press(screen.getByLabelText("Apply tags"));
+    await screen.findByText("Tags updated on 2 recipes.");
+    expect(request).toHaveBeenCalledWith("/api/v1/recipes/tags", { method: "PATCH", body: JSON.stringify({
+      action, tags: [action === "add" ? "weeknight" : "quick"], recipe_ids: ["Soup", "Wrap"]
+    }) });
   } finally { screen.close(); }
 });

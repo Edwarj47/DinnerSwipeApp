@@ -5,8 +5,7 @@ export const emptyExercise = (): ExerciseDraft => ({ name: "", sets: "", reps: "
 export function uploadedWorkoutPhotoReference(value: string) {
   const url = new URL(value);
   if (!/^\/api\/v1\/media\/objects\/[a-zA-Z0-9-]+$/.test(url.pathname) || !["http:", "https:"].includes(url.protocol) || url.username || url.password) throw new Error("The uploaded workout photo could not be saved.");
-  url.search = ""; url.hash = "";
-  return url.toString();
+  return url.origin + url.pathname;
 }
 export function buildWorkoutTemplate(title: string, category: WorkoutCategory, description: string, exercises: ExerciseDraft[], photoReference: string | null = null) {
   if (!title.trim() || title.trim().length > 160) throw new Error("Add a workout title of up to 160 characters.");

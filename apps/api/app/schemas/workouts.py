@@ -21,13 +21,69 @@ class ExerciseInput(WorkoutInput):
     reps: str | None = Field(default=None, min_length=1, max_length=80)
     duration_seconds: int | None = Field(default=None, strict=True, ge=1, le=86400)
 
+    step_type: Literal["warm_up", "exercise", "rest", "cool_down", "other"] | None = None
+    target_type: Literal["reps", "time", "calories", "lap", "heart_rate", "distance"] | None = None
+    target_value: int | None = Field(default=None, strict=True, ge=1, le=1000000)
+    weight: float | None = Field(default=None, gt=0, le=10000, allow_inf_nan=False)
+    weight_unit: Literal["lb", "kg"] | None = None
+    notes: str | None = Field(default=None, max_length=200)
+    repeat_group: int | None = Field(default=None, strict=True, ge=1, le=50)
+
+    @model_validator(mode="after")
+    def validate_target(self) -> ExerciseInput:
+        if self.target_type == "reps" and not self.reps:
+            raise ValueError("Enter repetitions.")
+        if self.target_type == "time" and self.duration_seconds is None:
+            raise ValueError("Enter a duration.")
+        if (self.target_type in ("calories", "heart_rate", "distance")) != (
+            self.target_value is not None
+        ):
+            raise ValueError("Check the target value.")
+        if self.target_type == "heart_rate" and self.target_value and self.target_value > 300:
+            raise ValueError("Check the heart rate.")
+        if (self.weight is None) != (self.weight_unit is None):
+            raise ValueError("Include a weight and unit together.")
+        return self
+
 
 class TemplateInput(WorkoutInput):
+    activity_type: (
+        Literal[
+            "Run",
+            "Bike",
+            "Strength Training",
+            "Pool Swim",
+            "Multisport",
+            "Cardio",
+            "HIIT",
+            "Yoga",
+            "Pilates",
+            "Mobility",
+            "Rucking",
+            "Custom",
+        ]
+        | None
+    ) = None
     title: Name
     category: Category = "full_body"
     photo_url: HttpUrl | None = Field(default=None, max_length=2048)
     description: str | None = Field(default=None, max_length=4000)
     exercises: list[ExerciseInput] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="after")
+    def validate_repeats(self) -> TemplateInput:
+        counts: dict[int, int] = {}
+        previous = None
+        for step in self.exercises:
+            group = step.repeat_group
+            if group is not None:
+                if not step.sets or (
+                    group in counts and (group != previous or step.sets != counts[group])
+                ):
+                    raise ValueError("Keep each repeat together with one set count.")
+                counts[group] = step.sets
+            previous = group
+        return self
 
 
 class TemplateShareInput(WorkoutInput):

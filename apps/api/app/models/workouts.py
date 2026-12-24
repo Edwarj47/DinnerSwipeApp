@@ -32,6 +32,7 @@ class WorkoutTemplate(Base, TimestampMixin):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
     owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     title: Mapped[str] = mapped_column(String(160))
+    activity_type: Mapped[str | None] = mapped_column(String(32))
     category: Mapped[str] = mapped_column(String(16))
     photo_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)

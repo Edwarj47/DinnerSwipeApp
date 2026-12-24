@@ -5,7 +5,7 @@ import { useRouter } from "expo-router";
 import { Button } from "@/components/Button";
 import { useTransientMessage } from "@/components/useTransientMessage";
 import { Screen } from "@/components/Screen";
-import { useSpace } from "@/features/groups/useSpace";
+import { useWorkoutSpace } from "@/features/groups/useSpace";
 import { chooseWorkout, getWorkoutPlan, getWorkoutTemplates, workoutKey } from "./api";
 import { CategoryFilters } from "./CategoryFilters";
 import { PerformanceForm } from "./PerformanceForm";
@@ -16,12 +16,12 @@ import { WorkoutCategory, WorkoutPlan, WorkoutSlot, WorkoutTemplate } from "./ty
 import { WorkoutHeader, WorkoutQueryState, WorkoutSpaceSelector, categories, useStyles } from "./ui";
 
 export function WorkoutDiscover() {
-  const space = useSpace(), owner = useWorkoutOwner();
+  const space = useWorkoutSpace(), owner = useWorkoutOwner();
   return <DiscoverContent key={`${owner}:${space.key}`} />;
 }
 function DiscoverContent() {
   const styles = useStyles();
-  const space = useSpace(), owner = useWorkoutOwner(), client = useQueryClient(), router = useRouter();
+  const space = useWorkoutSpace(), owner = useWorkoutOwner(), client = useQueryClient(), router = useRouter();
   const [selected, setSelected] = useState<WorkoutCategory[]>(categories.map(item => item.value)), [seen, setSeen] = useState<string[]>([]);
   const [detail, setDetail] = useState<WorkoutTemplate | null>(null), [performance, setPerformance] = useState<WorkoutTemplate | null>(null), [message, setMessage] = useTransientMessage();
   const card = useRef<WorkoutCardHandle>(null);

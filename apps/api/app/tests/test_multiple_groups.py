@@ -54,6 +54,36 @@ def recipe(client: TestClient, headers: dict[str, str]) -> dict[str, Any]:
     return cast(dict[str, Any], response.json())
 
 
+def test_group_scopes_are_isolated(
+    client: TestClient, auth_headers: dict[str, str], db_session: Session
+) -> None:
+    premium(db_session)
+    base = "/api/v1/households"
+    meals = client.post(
+        base, headers=auth_headers, json={"name": "Meals", "sharing_scope": "nutrition"}
+    ).json()
+    training = client.post(
+        base, headers=auth_headers, json={"name": "Gym", "sharing_scope": "workouts"}
+    ).json()
+    assert training["is_workout_current"]
+    assert client.get(base + "/current", headers=auth_headers).json()["id"] == meals["id"]
+    assert client.post(f"{base}/{meals['id']}/workouts", headers=auth_headers).status_code == 404
+    for action in ("switch", "default"):
+        assert (
+            client.post(f"{base}/{training['id']}/{action}", headers=auth_headers).status_code
+            == 404
+        )
+    for path in ("grocery-lists/current", "weekly-plans/current", "votes"):
+        assert (
+            client.get(f"{base}/{training['id']}/{path}", headers=auth_headers).status_code == 404
+        )
+    current = client.get(base, headers=auth_headers).json()
+    personal = next(row for row in current if row["is_personal"])
+    switched = client.post(f"{base}/{personal['id']}/workouts", headers=auth_headers)
+    assert switched.json()["is_workout_current"]
+    assert client.get(base + "/current", headers=auth_headers).json()["id"] == meals["id"]
+
+
 def test_basic_has_private_kitchen_and_one_shared_group(
     client: TestClient, auth_headers: dict[str, str]
 ) -> None:
@@ -99,7 +129,12 @@ def test_invites_validate_scope_rotation_and_basic_join_limit(
     guest = member(client, db_session, grant_basic_access)
     payload = {"invite_code": first["invite_code"]}
     preview = client.post("/api/v1/households/invite-preview", headers=guest, json=payload)
-    assert preview.json() == {"id": first["id"], "name": "Family", "member_count": 1}
+    assert preview.json() == {
+        "id": first["id"],
+        "name": "Family",
+        "member_count": 1,
+        "sharing_scope": "both",
+    }
     rotated = client.post(f"/api/v1/households/{first['id']}/rotate-invite", headers=auth_headers)
     assert rotated.status_code == 200
     assert client.post("/api/v1/households/join", headers=guest, json=payload).status_code == 404
@@ -118,9 +153,7 @@ def test_invites_validate_scope_rotation_and_basic_join_limit(
     )
     assert client.get("/api/v1/households/current", headers=guest).json()["invite_code"] == ""
     assert client.get(f"/api/v1/households/{second['id']}/votes", headers=guest).status_code == 404
-    blocked_leave = client.post(
-        f"/api/v1/households/{first['id']}/leave", headers=auth_headers
-    )
+    blocked_leave = client.post(f"/api/v1/households/{first['id']}/leave", headers=auth_headers)
     assert blocked_leave.status_code == 409
     assert "Transfer ownership" in blocked_leave.json()["detail"]
     left = client.post(f"/api/v1/households/{first['id']}/leave", headers=guest)
@@ -195,6 +228,14 @@ def test_private_recipes_are_explicitly_shared_and_votes_survive_owner_transfer(
         "/api/v1/households/join", headers=guest, json={"invite_code": first["invite_code"]}
     )
     assert client.get(f"/api/v1/recipes/{private['id']}", headers=guest).status_code == 200
+    assert (
+        client.patch(
+            f"/api/v1/households/{first['id']}/permissions",
+            headers=auth_headers,
+            json={"member_share_recipes": True},
+        ).status_code
+        == 200
+    )
     assert (
         client.post(
             f"/api/v1/households/{first['id']}/recipes",

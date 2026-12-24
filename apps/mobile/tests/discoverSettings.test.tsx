@@ -218,3 +218,25 @@ test("empty category selections show a reachable settings action instead of reci
     expect(openSettings).toHaveBeenCalledWith({ section: "discover" });
   } finally { screen.close(); }
 });
+
+
+test("tagged encore respects hidden items and ends after a single second pass", async () => {
+  const soup = { ...recipe, tags: ["quick"], second_chance: true };
+  const side = { ...recipe, name: "Roast", id: "side", tags: ["slow"], second_chance: true };
+  const hidden = { ...soup, name: "Hidden", id: "hidden", is_hidden: true };
+  request.mockImplementation(async path => path.includes("discover=true") ? [soup, side, hidden] : profile);
+  for (const row of [soup, side]) usePlannerStore.getState().addSwipe({ recipe: row, action: "skip" });
+  const screen = mount(<DiscoverScreen />);
+  try {
+    fireEvent.press(await screen.findByLabelText("Filter by tag"));
+    fireEvent.press(await screen.findByLabelText("quick"));
+    fireEvent.press(screen.getByLabelText("Apply (1)"));
+    fireEvent.press(await screen.findByLabelText("Bring back favorites"));
+    expect(screen.getByText("Discover soup")).toBeTruthy();
+    act(() => { usePlannerStore.getState().addSwipe({ recipe: soup, action: "skip" }); });
+    expect(screen.getByText("That's a wrap!")).toBeTruthy();
+    expect(screen.queryByLabelText("Bring back favorites")).toBeNull();
+    expect(screen.queryByText("Roast")).toBeNull();
+    expect(screen.queryByText("Hidden")).toBeNull();
+  } finally { screen.close(); }
+});

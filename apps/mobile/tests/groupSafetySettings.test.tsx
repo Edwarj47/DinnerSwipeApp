@@ -56,3 +56,39 @@ test.each([
     expect(screen.queryByRole("button", { name: "Group safety settings" })).toBeNull();
   } finally { screen.close(); }
 });
+
+
+const permissions = { admin_grocery: "edit", member_grocery: "none", admin_manage_members: false,
+  member_share_recipes: false, member_share_workouts: false, admin_workouts: false, admin_planning: false } as const;
+test("only an owner assigns admins, separately from member access", async () => {
+  const screen = mount({ ...group, permissions, members: [{ id: "one", email: "guest@example.com", role: "member" }] });
+  try {
+    fireEvent.press(screen.getByLabelText("Roles & access"));
+    fireEvent.press(screen.getByLabelText("guest@example.com: Member"));
+    fireEvent.press(screen.getByText("Admin"));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/api/v1/households/family/members/one", {
+      method: "PATCH", body: JSON.stringify({ role: "admin" })
+    }));
+  } finally { screen.close(); }
+});
+
+test("delegated admins only see member settings", () => {
+  const screen = mount({ ...group, current_user_role: "admin", permissions: { ...permissions, admin_manage_members: true } });
+  try {
+    fireEvent.press(screen.getByLabelText("Roles & access"));
+    expect(screen.getByText("Members")).toBeTruthy();
+    expect(screen.queryByText("Group roles")).toBeNull();
+    expect(screen.queryByText("Admins")).toBeNull();
+  } finally { screen.close(); }
+});
+test("delegated admins see the owner's higher grant without being able to grant it", () => {
+  const screen = mount({ ...group, current_user_role: "admin", permissions: {
+    ...permissions, admin_manage_members: true, admin_grocery: "view", member_grocery: "edit"
+  } });
+  try {
+    fireEvent.press(screen.getByLabelText("Roles & access"));
+    expect(screen.getByText("Current access: Edit (set by owner)")).toBeTruthy();
+    expect(screen.queryByLabelText("Edit")).toBeNull();
+    expect(screen.getByLabelText("View")).toBeTruthy();
+  } finally { screen.close(); }
+});

@@ -14,18 +14,19 @@ import { WorkoutPhoto, WorkoutQueryState, useStyles } from "./ui";
 import { WorkoutSettings } from "./WorkoutSettings";
 import { SettingsSection } from "@/features/settings/SettingsSection";
 
-export type WorkoutGroupPanelProps = { groupId: string; role: string | null | undefined };
+export type WorkoutGroupPanelProps = { groupId: string; role: string | null | undefined; canManage?: boolean; memberSharing?: boolean };
 export function WorkoutGroupPanel(props: WorkoutGroupPanelProps) {
   const active = useIsWorkoutMode();
   if (!active) return null;
-  return <GroupPanel key={`${props.groupId}:${props.role}`} {...props} />;
+  return <GroupPanel key={`${props.groupId}:${props.role}:${props.canManage}`} {...props} />;
 }
-function GroupPanel({ groupId, role }: WorkoutGroupPanelProps) {
+function GroupPanel({ groupId, role, memberSharing, canManage = role === "owner" }: WorkoutGroupPanelProps) {
   const styles = useStyles();
-  const owner = useWorkoutOwner(), client = useQueryClient(), canManage = role === "owner";
+  const canShare = role === "owner" || role === "admin" || Boolean(memberSharing);
+  const owner = useWorkoutOwner(), client = useQueryClient();
   const [selected, setSelected] = useState<string[]>([]), [dates, setDates] = useState<Record<string, string | null>>({}), [message, setMessage] = useTransientMessage();
   const [detail, setDetail] = useState<WorkoutTemplate | null>(null), [performance, setPerformance] = useState<WorkoutTemplate | null>(null);
-  const own = useQuery<{ items: WorkoutTemplate[]; total: number }>({ queryKey: workoutKey(owner, "templates", "personal", "library"), queryFn: () => getWorkoutTemplates(), enabled: Boolean(owner), retry: false });
+  const own = useQuery<{ items: WorkoutTemplate[]; total: number }>({ queryKey: workoutKey(owner, "templates", "personal", "library"), queryFn: () => getWorkoutTemplates(), enabled: Boolean(owner) && canShare, retry: false });
   const shared = useQuery<{ items: WorkoutTemplate[]; total: number }>({ queryKey: workoutKey(owner, "templates", groupId, "library"), queryFn: () => getWorkoutTemplates(groupId), enabled: Boolean(owner), retry: false });
   const proposals = useQuery<{ items: WorkoutProposal[] } | WorkoutProposal[]>({ queryKey: workoutKey(owner, "proposals", groupId), queryFn: () => getWorkoutProposals(groupId), enabled: Boolean(owner), retry: false });
   const plan = useQuery<WorkoutPlan>({ queryKey: workoutKey(owner, "plan", groupId), queryFn: () => getWorkoutPlan(groupId), enabled: Boolean(owner) && canManage, retry: false });
@@ -41,12 +42,12 @@ function GroupPanel({ groupId, role }: WorkoutGroupPanelProps) {
     {canManage ? <SettingsSection title="Workout weekly reset" icon="calendar-outline"><WorkoutSettings groupId={groupId} /></SettingsSection> : null}
     {message ? <Text accessibilityLiveRegion="polite" style={styles.eyebrow}>{message}</Text> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error.message}</Text> : null}
-    <View style={styles.section}><View style={styles.row}><Text style={[styles.title, styles.copy]}>Share My Workouts</Text><Button label="Select all" icon="checkbox-outline" disabled={busy || !ids.length} onPress={() => setSelected(ids)} /><Button label="" icon="remove-circle-outline" accessibilityLabel="Clear workout selection" disabled={busy || !selected.length} onPress={() => setSelected([])} /></View>
+    {canShare ? <View style={styles.section}><View style={styles.row}><Text style={[styles.title, styles.copy]}>Share My Workouts</Text><Button label="Select all" icon="checkbox-outline" disabled={busy || !ids.length} onPress={() => setSelected(ids)} /><Button label="" icon="remove-circle-outline" accessibilityLabel="Clear workout selection" disabled={busy || !selected.length} onPress={() => setSelected([])} /></View>
       <WorkoutQueryState loading={own.isLoading} error={own.error} retry={() => { void own.refetch(); }} />
       {ownItems.map(item => <WorkoutCheckbox key={item.id} label={`Share ${item.title}`} checked={selected.includes(item.id)} disabled={busy} onChange={() => setSelected(all => all.includes(item.id) ? all.filter(id => id !== item.id) : [...all, item.id])} />)}
       {!ownItems.length && !own.isLoading && !own.isError ? <Text style={styles.muted}>No personal workouts</Text> : null}
       <Button label={`Share selected${selected.length ? ` (${selected.length})` : ""}`} icon="share-social-outline" variant="primary" disabled={busy || !selected.length} onPress={() => share.mutate()} />
-    </View>
+    </View> : null}
     <View style={styles.section}><Text style={styles.title}>Group Workouts</Text>
       <WorkoutQueryState loading={shared.isLoading} error={shared.error} retry={() => { void shared.refetch(); }} />
       {shared.data?.items.map((item: WorkoutTemplate) => <View key={item.id} style={styles.item}><WorkoutPhoto template={item} height={120} /><View style={styles.body}><View style={styles.row}><Text style={[styles.title, styles.copy]}>{item.title}</Text><Button label="" icon="information-circle-outline" accessibilityLabel={`View ${item.title}`} onPress={() => setDetail(item)} /></View>

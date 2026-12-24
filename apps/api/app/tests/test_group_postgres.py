@@ -43,7 +43,10 @@ def test_postgres_group_proposals_approval_and_shared_grocery_retries(
     command.upgrade(Config("alembic.ini"), "head")
     engine = create_engine(url)
     with Session(engine) as db:
-        group = Household(name="Concurrency kitchen")
+        group = Household(
+            name="Concurrency kitchen",
+            planning_settings={"permissions": {"member_grocery": "edit"}},
+        )
         db.add(group)
         db.flush()
         group_id = group.id

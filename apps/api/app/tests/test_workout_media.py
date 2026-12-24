@@ -106,6 +106,7 @@ def upload(client: TestClient, headers: dict[str, str], color: str = "blue") -> 
     )
     assert response.status_code == 200, response.text
     assert response.json()["image_status"] == "validated"
+    assert response.json()["photo_reference"] == response.json()["photo_url"].split("?")[0]
     return cast(str, response.json()["photo_url"])
 
 

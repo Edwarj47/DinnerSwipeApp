@@ -133,7 +133,11 @@ def reminders(db: DbDep, current_user: WorkoutUser) -> dict[str, Any]:
     groups = db.scalars(
         select(Household)
         .join(HouseholdMember)
-        .where(HouseholdMember.user_id == current_user.id, Household.is_personal.is_(False))
+        .where(
+            HouseholdMember.user_id == current_user.id,
+            Household.is_personal.is_(False),
+            Household.sharing_scope != "nutrition",
+        )
     )
     return {
         "personal": service.planning_settings(db, current_user, None),

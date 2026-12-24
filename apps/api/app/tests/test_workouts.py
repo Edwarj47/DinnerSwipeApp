@@ -189,6 +189,63 @@ def test_verified_free_basic_and_premium_gate(
     assert workout_client.get(f"{BASE}/templates", headers=headers).status_code == expected
 
 
+def test_activity_and_repeat_targets_survive_read_and_plan(
+    workout_client: TestClient, db_session: Session
+) -> None:
+    owner, headers = account(db_session, "training")
+    steps = [
+        {
+            "name": "Barbell Row",
+            "step_type": "exercise",
+            "repeat_group": 1,
+            "sets": 3,
+            "target_type": "reps",
+            "reps": "10",
+            "weight": 20,
+            "weight_unit": "kg",
+            "notes": "Steady",
+        },
+        {
+            "name": "Rest",
+            "step_type": "rest",
+            "target_type": "time",
+            "duration_seconds": 30,
+            "repeat_group": 1,
+            "sets": 3,
+        },
+    ]
+    created = template(workout_client, headers, activity_type="Strength Training", exercises=steps)
+    assert created["exercises"] == steps
+    read = workout_client.get(f"{BASE}/templates", headers=headers).json()["items"][0]
+    assert read["activity_type"] == "Strength Training"
+    assert read["exercises"] == steps
+    planned = workout_client.post(
+        f"{BASE}/plans/slots", headers=headers, json={"template_id": created["id"]}
+    )
+    assert planned.status_code == 200
+    assert planned.json()["snapshot"]["exercises"] == steps
+    for invalid in (
+        {"sets": 2},
+        {"target_type": "heart_rate"},
+        {"target_type": "calories", "target_value": -1},
+    ):
+        bad = [steps[0], {**steps[1], **invalid}]
+        assert (
+            workout_client.post(
+                f"{BASE}/templates", headers=headers, json={**TEMPLATE, "exercises": bad}
+            ).status_code
+            == 422
+        )
+    member, _ = account(db_session, "training-member")
+    meals = group(db_session, owner, member)
+    meals.sharing_scope = "nutrition"
+    db_session.commit()
+    assert (
+        workout_client.get(f"{BASE}/templates?household_id={meals.id}", headers=headers).status_code
+        == 404
+    )
+
+
 def test_private_templates_strict_edits_and_cross_user_slots(
     workout_client: TestClient, db_session: Session
 ) -> None:
@@ -249,6 +306,16 @@ def test_group_curation_proposals_and_approval(
     _, stranger = account(db_session, "stranger")
     household = group(db_session, owner, member)
     routine = template(workout_client, member_headers)
+    assert (
+        workout_client.post(
+            f"{BASE}/templates/share",
+            headers=member_headers,
+            json={"household_id": household.id, "template_ids": [routine["id"]]},
+        ).status_code
+        == 403
+    )
+    household.planning_settings = {"permissions": {"member_share_workouts": True}}
+    db_session.commit()
     share(workout_client, member_headers, household, routine)
     share(workout_client, member_headers, household, routine)
     assert db_session.scalar(select(func.count()).select_from(WorkoutTemplateShare)) == 1
@@ -350,6 +417,9 @@ def test_cross_group_share_choice_and_scheduling_rejected(
     member, member_headers = account(db_session, "member")
     outsider, outsider_headers = account(db_session, "outsider")
     first, second = group(db_session, owner, member), group(db_session, outsider, member, "Other")
+    # Sharing one's own workouts must not grant access to another group's templates.
+    second.planning_settings = {"permissions": {"member_share_workouts": True}}
+    db_session.commit()
     routine = template(workout_client, headers)
     share(workout_client, headers, first, routine)
     enable(workout_client, headers, first, routine)
@@ -1405,6 +1475,12 @@ def test_additive_migration_matches_metadata_and_downgrade() -> None:
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
     assert migration.down_revision == "f431d986a201"
+    spec = importlib.util.spec_from_file_location(
+        "builder_migration", path.with_name("b3c72caa1731_workout_builder_and_group_scope.py")
+    )
+    assert spec and spec.loader
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
     engine = create_engine("sqlite:///:memory:")
     try:
         with engine.begin() as connection:
@@ -1413,6 +1489,7 @@ def test_additive_migration_matches_metadata_and_downgrade() -> None:
             context = MigrationContext.configure(connection)
             with Operations.context(context):
                 migration.upgrade()
+                builder.upgrade()
                 tables = inspect(connection).get_table_names()
                 for name, table in Base.metadata.tables.items():
                     if not name.startswith("workout_"):
@@ -1424,6 +1501,7 @@ def test_additive_migration_matches_metadata_and_downgrade() -> None:
                     assert {index["name"] for index in inspect(connection).get_indexes(name)} == {
                         index.name for index in table.indexes
                     }
+                builder.downgrade()
                 migration.downgrade()
                 assert inspect(connection).get_table_names() == ["households", "users"]
     finally:

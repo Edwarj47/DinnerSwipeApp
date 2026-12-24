@@ -63,7 +63,7 @@ def sync_edit(payload: OfflineEdit, db: DbDep, current_user: BasicUser) -> dict[
     if payload.household_id:
         from app.services.group_planning import authorize
 
-        authorize(db, current_user, str(payload.household_id))
+        authorize(db, current_user, str(payload.household_id), groceries="edit")
     existing = db.scalar(
         select(OfflineReceipt).where(
             OfflineReceipt.user_id == current_user.id,

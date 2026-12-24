@@ -346,7 +346,33 @@ class RecipeNutrition(ApiModel):
     sodium_mg: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
 
 
+def clean_tags(values: list[str]) -> list[str]:
+    tags = list(dict.fromkeys(" ".join(tag.lower().split()) for tag in values if tag.strip()))
+    if len(tags) > 50 or any(len(tag) > 80 or "," in tag or "\x00" in tag for tag in tags):
+        raise ValueError("Use up to 50 separate tags, each 80 characters or less.")
+    return tags
+
+
+class RecipeTagBatch(ApiModel):
+    recipe_ids: list[str] = Field(min_length=1, max_length=500)
+    action: Literal["add", "remove"]
+    tags: list[str] = Field(min_length=1, max_length=50)
+
+    @field_validator("tags")
+    @classmethod
+    def nonempty_tags(cls, values: list[str]) -> list[str]:
+        tags = clean_tags(values)
+        if not tags:
+            raise ValueError("Enter a tag.")
+        return tags
+
+
 class RecipeCreate(ApiModel):
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, values: list[str]) -> list[str]:
+        return clean_tags(values)
+
     calculator_source_id: str | None = Field(default=None, min_length=36, max_length=36)
     name: str = Field(min_length=2, max_length=240)
     description: str | None = None
@@ -391,6 +417,8 @@ class RecipeCreate(ApiModel):
 
 
 class RecipeOut(ApiModel):
+    second_chance: bool = False
+    weekly_group_likes: int = 0
     calculator_id: str | None = None
     id: str
     name: str
@@ -482,7 +510,17 @@ class WeeklyPlanReset(ApiModel):
     slot_date: date | None = None
 
 
-GroceryRetailer = Literal["walmart", "publix", "kroger", "instacart"]
+GroceryRetailer = Literal["walmart", "publix", "kroger", "instacart", "aldi"]
+GroceryCategory = Literal[
+    "produce", "protein", "dairy", "grains", "pantry", "frozen", "beverages", "household"
+]
+
+
+class GroceryPreferences(ApiModel):
+    view: Literal["category", "store", "recipe"] | None = None
+    stores: dict[GroceryCategory, GroceryRetailer] | None = None
+    item: str | None = Field(default=None, min_length=1, max_length=180)
+    category: GroceryCategory | None = None
 
 
 class ProfileUpdate(ApiModel):
@@ -580,10 +618,33 @@ class HouseholdOwnerOut(ApiModel):
     name: str | None = None
 
 
+GroceryAccess = Literal["none", "view", "edit"]
+
+
+class GroupPermissions(ApiModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    admin_grocery: GroceryAccess = "edit"
+    member_grocery: GroceryAccess = "none"
+    admin_planning: bool = False
+    admin_workouts: bool = False
+    admin_manage_members: bool = False
+    member_share_recipes: bool = False
+    member_share_workouts: bool = False
+
+
+class GroupRoleChange(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["member", "admin"]
+
+
 class HouseholdOut(ApiModel):
+    permissions: GroupPermissions = Field(default_factory=GroupPermissions)
+    grocery_access: GroceryAccess = "none"
+    sharing_scope: Literal["both", "workouts", "nutrition"] = "both"
     id: str
     name: str
     is_personal: bool = False
+    is_workout_current: bool = False
     is_default: bool = False
     owner: HouseholdOwnerOut | None = None
     invite_code: str
@@ -594,10 +655,13 @@ class HouseholdOut(ApiModel):
 
 
 class HouseholdJoinRequest(ApiModel):
+    select_for_workouts: bool = False
     invite_code: str = Field(min_length=4, max_length=16)
 
 
 class HouseholdCreate(ApiModel):
+    select_for_workouts: bool = False
+    sharing_scope: Literal["both", "workouts", "nutrition"] = "both"
     name: str = Field(min_length=1, max_length=120)
 
 

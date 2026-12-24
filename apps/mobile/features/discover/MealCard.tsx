@@ -126,6 +126,10 @@ export const MealCard = forwardRef<MealCardHandle, Props>(function MealCard({ re
               {recipeCardMetadata(recipe)}
             </Text>
             <Text style={styles.meta}>Serves {recipe.servings}</Text>
+            {recipe.weekly_group_likes ? <Text style={styles.likes}>
+              Liked by {recipe.weekly_group_likes} other {recipe.weekly_group_likes === 1 ? "member" : "members"} this week
+            </Text> : null}
+            {recipe.tags?.length ? <Text style={styles.meta} numberOfLines={2}>{recipe.tags.join(" · ")}</Text> : null}
             <Text numberOfLines={2} style={styles.ingredients}>
               {recipe.ingredients.map((item) => item.normalized_name).slice(0, 6).join(", ")}
             </Text>
@@ -161,6 +165,7 @@ const createStyles = (Colors: ThemeColors) => StyleSheet.create({
   header: { flexDirection: "row", justifyContent: "space-between", gap: 10, alignItems: "flex-start" },
   title: { color: Colors.ink, fontSize: 24, lineHeight: 29, fontWeight: "800", flex: 1, minWidth: 0 },
   favorite: { color: Colors.basil, fontWeight: "800", fontSize: 12, textTransform: "uppercase", flexShrink: 1, maxWidth: "35%" },
+  likes: { color: Colors.basil, fontWeight: "700", fontSize: 14 },
   meta: { color: Colors.muted, fontSize: 14 },
   ingredients: { color: Colors.ink, fontSize: 15, lineHeight: 21 },
   swipeBadge: {

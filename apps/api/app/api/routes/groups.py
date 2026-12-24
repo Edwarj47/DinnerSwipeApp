@@ -5,6 +5,8 @@ from fastapi import APIRouter, Query
 from app.api.deps import BasicUser, DbDep, VerifiedBasicUser
 from app.core.rate_limit import auth_rate_limiter
 from app.schemas.common import (
+    GroupPermissions,
+    GroupRoleChange,
     HouseholdCreate,
     HouseholdJoinRequest,
     HouseholdOut,
@@ -17,6 +19,7 @@ from app.schemas.common import (
     HouseholdVoteOptionOut,
     VoteRequest,
 )
+from app.services.group_permissions import change_permissions, change_role
 from app.services.groups import (
     create_household,
     group_recipe_options,
@@ -32,6 +35,7 @@ from app.services.groups import (
     share_recipe,
     share_recipes,
     switch_household,
+    switch_workout_group,
     transfer_household_owner,
     update_household_settings,
     vote_summary,
@@ -50,7 +54,9 @@ def create_group(
     payload: HouseholdCreate, db: DbDep, current_user: VerifiedBasicUser
 ) -> dict[str, object]:
     auth_rate_limiter.check(f"groups:create:{current_user.id}", 10, 60)
-    return create_household(db, current_user, payload.name)
+    return create_household(
+        db, current_user, payload.name, payload.sharing_scope, payload.select_for_workouts
+    )
 
 
 @router.post("/invite-preview")
@@ -59,6 +65,13 @@ def invite_preview(
 ) -> dict[str, object]:
     auth_rate_limiter.check(f"groups:invite:{current_user.id}", 20, 60)
     return preview_invite(db, payload.invite_code)
+
+
+@router.post("/{household_id}/workouts", response_model=HouseholdOut)
+def select_workout_group(
+    household_id: str, db: DbDep, current_user: BasicUser
+) -> dict[str, object]:
+    return switch_workout_group(db, current_user, household_id)
 
 
 @router.post("/{household_id}/switch", response_model=HouseholdOut)
@@ -74,6 +87,26 @@ def leave_group(household_id: str, db: DbDep, current_user: BasicUser) -> dict[s
 @router.post("/{household_id}/default", response_model=HouseholdOut)
 def set_default_group(household_id: str, db: DbDep, current_user: BasicUser) -> dict[str, object]:
     return set_default_household(db, current_user, household_id)
+
+
+@router.patch("/{household_id}/permissions", response_model=HouseholdOut)
+def update_permissions(
+    household_id: str, payload: GroupPermissions, db: DbDep, current_user: VerifiedBasicUser
+) -> dict[str, object]:
+    change_permissions(db, current_user, household_id, payload)
+    return serialize_household(db, current_user, household_id)
+
+
+@router.patch("/{household_id}/members/{member_id}", response_model=HouseholdOut)
+def update_role(
+    household_id: str,
+    member_id: str,
+    payload: GroupRoleChange,
+    db: DbDep,
+    current_user: VerifiedBasicUser,
+) -> dict[str, object]:
+    change_role(db, current_user, household_id, member_id, payload.role)
+    return serialize_household(db, current_user, household_id)
 
 
 @router.post("/{household_id}/rotate-invite", response_model=HouseholdOut)
@@ -123,7 +156,7 @@ def join_current_household(
     payload: HouseholdJoinRequest, db: DbDep, current_user: VerifiedBasicUser
 ) -> dict[str, object]:
     auth_rate_limiter.check(f"groups:join:{current_user.id}", 10, 60)
-    return join_household(db, current_user, payload.invite_code)
+    return join_household(db, current_user, payload.invite_code, payload.select_for_workouts)
 
 
 @router.patch("/current/settings", response_model=HouseholdOut)

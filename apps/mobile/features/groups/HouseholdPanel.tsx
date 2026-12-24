@@ -7,6 +7,8 @@ import { Colors } from "@/components/theme";
 import { useTransientMessage } from "@/components/useTransientMessage";
 import { apiFetch } from "@/services/api";
 import { Household, SafetyFilterMode } from "@/services/types";
+import { GroupRoles } from "./GroupRoles";
+import { canPlan } from "./groupAccess";
 import { GroupManager } from "./GroupManager";
 import { GroupPlanningPanel } from "./GroupPlanningPanel";
 import { WorkoutGroupPanel } from "@/features/workouts/WorkoutGroupPanel";
@@ -14,8 +16,12 @@ import { useIsWorkoutMode } from "@/features/workouts/WorkoutRuntime";
 import { useSpace } from "./useSpace";
 
 export function HouseholdPanel({ initialView }: { initialView?: "choices" } = {}) {
-  const space = useSpace();
-  return <HouseholdContent key={space.key} household={space.group} initialView={initialView} />;
+  const workouts = useIsWorkoutMode();
+  const space = useSpace(true, workouts);
+  return <View key={workouts ? "workouts" : "nutrition"} style={styles.panel}>
+    <GroupManager current={space.group} workouts={workouts} />
+    <HouseholdContent key={space.key} household={space.group} initialView={initialView} />
+  </View>;
 }
 
 function HouseholdContent({ household, initialView }: { household?: Household; initialView?: "choices" }) {
@@ -30,19 +36,19 @@ function HouseholdContent({ household, initialView }: { household?: Household; i
     onSuccess: async () => { setTransferTarget(null); setSettingsOpen(false); await client.invalidateQueries(); } });
   const owner = household?.current_user_role === "owner";
   return <View style={styles.panel}>
-    <GroupManager current={household} />
     {household?.id && !household.is_personal ? <>
       <Text style={styles.title}>{household.name}</Text>
-      {workouts ? <WorkoutGroupPanel groupId={household.id} role={household.current_user_role} /> : <GroupPlanningPanel household={household} initialView={initialView} />}
-      {owner ? <Button label={settingsOpen ? "Close group safety settings" : "Group safety settings"} icon="warning-outline" onPress={() => setSettingsOpen(!settingsOpen)} /> : null}
+      <GroupRoles group={household} />
+      {workouts ? <WorkoutGroupPanel memberSharing={household.permissions?.member_share_workouts} canManage={canPlan(household, true)} groupId={household.id} role={household.current_user_role} /> : <GroupPlanningPanel household={household} initialView={initialView} />}
+      {owner ? <Button label={workouts ? "Transfer ownership" : settingsOpen ? "Close group safety settings" : "Group safety settings"} icon={workouts ? "people-outline" : "warning-outline"} onPress={() => setSettingsOpen(!settingsOpen)} /> : null}
       {owner && settingsOpen ? <View style={styles.settings}>
-        <Text style={styles.heading}>Group safety settings</Text>
+        {!workouts ? <><Text style={styles.heading}>Group safety settings</Text>
         {(["allergen_filter_mode", "dislike_filter_mode"] as const).map(field => <View key={field} style={styles.settings}>
           <Text style={styles.label}>{field === "allergen_filter_mode" ? "Allergens" : "Dislikes"}</Text>
           <SegmentedControl accessibilityLabel={field === "allergen_filter_mode" ? "Allergens" : "Dislikes"} value={household[field]} disabled={update.isPending}
             options={(["off", "warn", "block"] as const).map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) }))}
             onChange={value => update.mutate({ allergen_filter_mode: household.allergen_filter_mode, dislike_filter_mode: household.dislike_filter_mode, [field]: value })} />
-        </View>)}
+        </View>)}</> : null}
         {household.members.filter(m => m.role !== "owner").map(member => <View key={member.id} style={styles.member}>
           <Text style={styles.email}>{member.email}</Text><Button label="Make owner" icon="swap-horizontal" onPress={() => setTransferTarget(member)} />
         </View>)}

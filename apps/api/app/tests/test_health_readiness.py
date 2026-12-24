@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
         "b731f90e2c41",
         "c419fa3a8210",
         "fc83a61d902e",
+        "b3c72caa1731",
     ],
 )
 def test_readiness_checks_schema_without_authentication_or_database_details(
@@ -27,7 +28,7 @@ def test_readiness_checks_schema_without_authentication_or_database_details(
         )
         db_session.commit()
     response = client.get("/api/v1/health/ready")
-    ready = revision == "fc83a61d902e"
+    ready = revision == "b3c72caa1731"
     assert response.status_code == (200 if ready else 503)
     assert response.json() == {"status": "ready" if ready else "not_ready"}
     assert response.headers["cache-control"] == "no-store"

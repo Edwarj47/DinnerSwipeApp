@@ -35,6 +35,7 @@ from app.services.account_preferences import STARTER_RECIPES_KEY
 from app.services.pantry import (
     grocery_requirements,
     pantry_adjusted_requirements,
+    unit_key,
     update_manual_pantry,
 )
 from app.services.parsing import normalize_name, parse_ingredients, recipe_hash
@@ -280,7 +281,7 @@ def update_recipe(
     recipe.photo_source_url = payload.photo_url
     recipe.ingredients = [RecipeIngredient(**item) for item in ingredients]
     recipe.instructions = [RecipeInstructionStep(**step) for step in instructions]
-    tags = dict.fromkeys(normalize_name(value) for value in payload.tags)
+    tags = payload.tags
     existing_tags = {item.tag: item for item in recipe.tags}
     recipe.tags = [existing_tags.get(tag) or RecipeTag(tag=tag) for tag in tags if tag]
     recipe.content_hash = content_hash
@@ -360,9 +361,19 @@ def create_recipe(
         allow_incomplete=True,
     )
     duplicate = db.scalar(select(Recipe).where(Recipe.content_hash == content_hash))
+    household_id = user.profile.household_id if user and user.profile else None
+    if user and household_id:
+        from app.services.group_permissions import can_share, lock_membership
+
+        # Imports can create a membership and a recipe in the same transaction.
+        db.flush()
+        group, member = lock_membership(db, user, household_id)
+        if group.sharing_scope == "workouts" or not can_share(group, member.role):
+            # Creating a recipe must still work without contributing it to this group.
+            household_id = None
     recipe = Recipe(
         owner_user_id=user.id if user else None,
-        household_id=user.profile.household_id if user and user.profile else None,
+        household_id=household_id,
         name=payload.name.strip(),
         description=payload.description,
         photo_url=payload.photo_url,
@@ -397,9 +408,7 @@ def create_recipe(
     for step in instructions:
         db.add(RecipeInstructionStep(recipe_id=recipe.id, **step))
     for tag in payload.tags:
-        clean = normalize_name(tag)
-        if clean:
-            db.add(RecipeTag(recipe_id=recipe.id, tag=clean))
+        db.add(RecipeTag(recipe_id=recipe.id, tag=tag))
     if payload.nutrition is not None:
         save_recipe_nutrition(db, recipe, payload.nutrition)
     if source and user:
@@ -446,9 +455,10 @@ def accessible_recipes_query(
 ) -> Select[tuple[Recipe]]:
     household_id = household_id or (user.profile.household_id if user.profile else None)
     # Missing preference preserves existing libraries; registration opts new accounts out.
-    include_starters = not user.profile or (
-        user.profile.notification_preferences or {}
-    ).get(STARTER_RECIPES_KEY) is not False
+    include_starters = (
+        not user.profile
+        or (user.profile.notification_preferences or {}).get(STARTER_RECIPES_KEY) is not False
+    )
     return (
         select(Recipe)
         .options(
@@ -462,7 +472,7 @@ def accessible_recipes_query(
             or_(
                 Recipe.owner_user_id.is_(None) if include_starters else false(),
                 Recipe.owner_user_id == user.id,
-                Recipe.household_id == household_id,
+                Recipe.household_id == household_id if household_id else false(),
                 Recipe.id.in_(
                     select(HouseholdRecipe.recipe_id).where(
                         HouseholdRecipe.household_id == household_id
@@ -662,12 +672,24 @@ def serialize_plan(db: Session, plan: WeeklyPlan) -> dict[str, Any]:
 
 
 def category_for(name: str) -> str:
-    if any(word in name for word in ["chicken", "beef", "sausage", "egg", "turkey"]):
-        return "protein"
-    if any(word in name for word in ["rice", "pasta", "tortilla", "bun", "bread"]):
-        return "grains"
-    if any(word in name for word in ["salt", "pepper", "oil", "garlic", "sauce"]):
-        return "pantry"
+    words = set(name.lower().split())
+    for category, terms in (
+        ("frozen", "frozen"),
+        (
+            "pantry",
+            "salt oil sauce stock broth spice seasoning cinnamon paprika vinegar honey syrup",
+        ),
+        ("dairy", "cheese yogurt milk butter cream eggs egg"),
+        ("protein", "chicken beef sausage turkey fish salmon pork steak shrimp tofu bacon tuna"),
+        (
+            "grains",
+            "rice pasta tortilla tortillas bun buns bread beans lentils "
+            "oats flour sugar cereal noodles spaghetti quinoa",
+        ),
+        ("beverages", "juice water coffee tea soda"),
+    ):
+        if words.intersection(terms.split()):
+            return category
     return "produce"
 
 
@@ -692,7 +714,12 @@ def regenerate_grocery_list(
         items = db.query(GroceryListItem).filter(GroceryListItem.grocery_list_id == existing.id)
         if preserve_edits:
             items = items.filter(GroceryListItem.match_status != "manual")
-            retained = {(item.normalized_name, item.unit): item for item in items.all()}
+            for current in items.all():
+                key = (current.normalized_name, unit_key(current.unit))
+                if key in retained:
+                    db.delete(current)
+                else:
+                    retained[key] = current
         else:
             items.delete()
         grocery = existing

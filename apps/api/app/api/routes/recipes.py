@@ -13,6 +13,7 @@ from app.models.entities import (
     HiddenRecipe,
     MealSwipe,
     Recipe,
+    RecipeTag,
     WeeklyPlan,
     WeeklyPlanSlot,
 )
@@ -22,8 +23,10 @@ from app.schemas.common import (
     RecipeFeedbackPreference,
     RecipeNutrition,
     RecipeOut,
+    RecipeTagBatch,
     SwipeRequest,
 )
+from app.services.discovery import add_second_chances
 from app.services.discovery import filter_query as discover_filter
 from app.services.planning import planning_settings, week_bounds
 from app.services.private_media import canonical_photo, object_url, photo_url, store_image
@@ -110,7 +113,45 @@ def list_recipes(
     if collection == "library" or (not collection and not include_hidden):
         query = query.where(Recipe.id.not_in(hidden_ids))
     recipes = db.scalars(query.limit(limit).offset(offset)).unique().all()
-    return [serialize_recipe(recipe, current_user.id, db) for recipe in recipes]
+    results = [serialize_recipe(recipe, current_user.id, db) for recipe in recipes]
+    if discover:
+        add_second_chances(db, current_user, results)
+    return results
+
+
+@router.patch("/tags")
+def batch_tags(payload: RecipeTagBatch, db: DbDep, current_user: BasicUser) -> dict[str, int]:
+    ids = set(payload.recipe_ids)
+    recipes = (
+        db.scalars(
+            accessible_recipes_query(current_user)
+            .where(Recipe.owner_user_id == current_user.id, Recipe.id.in_(ids))
+            .order_by(None)
+            .order_by(Recipe.id)
+            .with_for_update()
+        )
+        .unique()
+        .all()
+    )
+    if len(recipes) != len(ids):
+        raise HTTPException(404, "Select only recipes you own in your active library.")
+    changed = 0
+    for recipe in recipes:
+        existing = {tag.tag: tag for tag in recipe.tags}
+        if payload.action == "add":
+            for value in payload.tags:
+                if value not in existing:
+                    existing[value] = RecipeTag(tag=value)
+            if len(existing) > 50:
+                raise HTTPException(422, "A recipe can have up to 50 tags.")
+        else:
+            for value in payload.tags:
+                existing.pop(value, None)
+        if len(existing) != len(recipe.tags):
+            recipe.tags = list(existing.values())
+            changed += 1
+    db.commit()
+    return {"changed": changed}
 
 
 @router.post("", response_model=RecipeOut)
@@ -135,6 +176,7 @@ async def upload_recipe_photo(
 
     stored = await run_in_threadpool(store_image, db, current_user, data)
     return {
+        "photo_reference": object_url(stored.id),
         "photo_url": photo_url(db, current_user, "objects", stored.id, object_url(stored.id)) or "",
         "image_status": "validated",
         "storage_backend": stored.backend,

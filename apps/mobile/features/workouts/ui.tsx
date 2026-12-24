@@ -13,9 +13,9 @@ export const categories: { value: WorkoutCategory; label: string }[] = [{ value:
 export const categoryLabel = (value: WorkoutCategory) => categories.find(item => item.value === value)?.label ?? value;
 export function WorkoutHeader({ title }: { title: string }) {
   const styles = useThemedStyles(createStyles);
-  return <View style={styles.header}><BrandLogo size={46} experienceSelector /><View style={styles.copy}><Text style={styles.eyebrow}>Workouts</Text><Text style={styles.heading}>{title}</Text></View></View>;
+  return <View style={styles.header}><BrandLogo size={46} experienceSelector /><View style={styles.copy}>{title !== "Workouts" ? <Text style={styles.eyebrow}>Workouts</Text> : null}<Text style={styles.heading}>{title}</Text></View></View>;
 }
-export function WorkoutSpaceSelector() { return <SpaceSelector label="Workout space" />; }
+export function WorkoutSpaceSelector() { return <SpaceSelector label="Workout space" purpose="workouts" />; }
 export function WorkoutPhoto({ template, height = 180 }: { template: WorkoutTemplate; height?: number }) {
   const Colors = useThemeColors();
   return <RecipePhoto photoUrl={template.photo_url} accessibilityLabel={template.title} style={{ height, width: "100%", backgroundColor: Colors.accentSoft }} />;
@@ -24,11 +24,11 @@ export function WorkoutField({ label, ...props }: TextInputProps & { label: stri
   const styles = useThemedStyles(createStyles);
   return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput {...props} accessibilityLabel={props.accessibilityLabel ?? label} style={[styles.input, props.style]} /></View>;
 }
-export function WorkoutSheet({ title, children, onClose, busy = false }: { title: string; children: ReactNode; onClose: () => void; busy?: boolean }) {
+export function WorkoutSheet({ title, children, onClose, busy = false, list = false }: { title: string; children: ReactNode; onClose: () => void; busy?: boolean; list?: boolean }) {
   const styles = useThemedStyles(createStyles);
-  return <BottomSheetModal sheetStyle={styles.sheet} onRequestClose={() => { if (!busy) onClose(); }}>
+  return <BottomSheetModal sheetStyle={list ? [styles.sheet, { height: "90%" }] : styles.sheet} onRequestClose={() => { if (!busy) onClose(); }}>
     <View style={styles.header}><Text style={[styles.heading, styles.copy]}>{title}</Text><Button label="" icon="close" accessibilityLabel={`Close ${title}`} disabled={busy} onPress={onClose} /></View>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14, paddingBottom: 24 }}>{children}</ScrollView>
+    {list ? children : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14, paddingBottom: 24 }}>{children}</ScrollView>}
   </BottomSheetModal>;
 }
 export function WorkoutQueryState({ loading, error, retry }: { loading?: boolean; error?: Error | null; retry: () => void }) {

@@ -30,6 +30,8 @@ export type RecipeNutrition = {
 export type CouponResult = { message: string; subscription?: PremiumStatus | null; checkout_url?: string | null };
 
 export type Recipe = {
+  second_chance?: boolean;
+  weekly_group_likes?: number;
   calculator_id?: string | null;
   id: string;
   name: string;
@@ -63,10 +65,25 @@ export type Recipe = {
   feedback_completed?: boolean;
 };
 
+export type GroceryAccess = "none" | "view" | "edit";
+export type GroupPermissions = {
+  admin_grocery: GroceryAccess;
+  member_grocery: GroceryAccess;
+  admin_planning: boolean;
+  admin_workouts: boolean;
+  admin_manage_members: boolean;
+  member_share_recipes: boolean;
+  member_share_workouts: boolean;
+};
+
 export type Household = {
+  permissions?: GroupPermissions;
+  grocery_access?: GroceryAccess;
   id: string;
   name: string;
   is_personal: boolean;
+  sharing_scope?: "both" | "workouts" | "nutrition";
+  is_workout_current?: boolean;
   is_default?: boolean;
   owner?: { id: string; email: string; name: string | null } | null;
   invite_code: string;
@@ -133,7 +150,7 @@ export type UserProfile = {
   favorite_proteins: string[];
   budget_preference: string | null;
   walmart_zip: string | null;
-  preferred_grocery_retailer: "walmart" | "publix" | "kroger" | "instacart";
+  preferred_grocery_retailer: "walmart" | "publix" | "kroger" | "instacart" | "aldi";
   notification_preferences: Record<string, unknown>;
   discover_preferences?: { categories: string[] };
   experience_preferences?: { mode: "nutrition" | "workouts"; weight_unit: "kg" | "lb" };

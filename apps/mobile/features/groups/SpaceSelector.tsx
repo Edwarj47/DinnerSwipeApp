@@ -10,21 +10,21 @@ import { Household } from "@/services/types";
 import { applyGroupChange } from "./groupAccess";
 import { useSpace } from "./useSpace";
 
-export function SpaceSelector({ label = "Planning for", purpose = "switch" }: { label?: string; purpose?: "switch" | "default" }) {
+export function SpaceSelector({ label = "Planning for", purpose = "switch" }: { label?: string; purpose?: "switch" | "default" | "workouts" }) {
   const styles = useThemedStyles(createStyles);
   const Colors = useThemeColors();
   const client = useQueryClient();
-  const space = useSpace();
+  const space = useSpace(true, purpose === "workouts");
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const groups = useQuery<Household[]>({ queryKey: ["households"], queryFn: () => apiFetch<Household[]>("/api/v1/households"), enabled: open || purpose === "default" });
-  const groupList: Household[] = Array.isArray(groups.data) ? groups.data : [];
+  const groupList: Household[] = Array.isArray(groups.data) ? groups.data.filter(g => g.sharing_scope !== (purpose === "workouts" ? "nutrition" : "workouts")) : [];
   const matches = groupList.filter(g => (g.is_personal ? "Personal" : g.name).toLowerCase().includes(search.toLowerCase()));
   const selected = purpose === "default" ? groupList.find(group => group.is_default) ?? space.group : space.group;
   const selectedName = selected?.is_personal ? "Personal" : selected?.name ?? "Choose a group";
   function close() { Keyboard.dismiss(); setOpen(false); }
   const change = useMutation({ mutationFn: (id: string) => apiFetch<Household>(`/api/v1/households/${id}/${purpose}`, { method: "POST" }),
-    onSuccess: async group => { await applyGroupChange(client, group); close(); setSearch(""); } });
+    onSuccess: async group => { await applyGroupChange(client, group, purpose === "workouts"); close(); setSearch(""); } });
   return <>
     <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${selectedName}`} disabled={space.isLoading || change.isPending || (purpose === "default" && groups.isLoading)} onPress={() => setOpen(true)} style={styles.selector}>
       <Ionicons name={selected?.is_personal ? "home-outline" : "people-outline"} size={20} color={Colors.basil} />
@@ -37,7 +37,7 @@ export function SpaceSelector({ label = "Planning for", purpose = "switch" }: { 
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={styles.list}>
           {matches.map(g => <Pressable key={g.id} accessibilityRole="radio" accessibilityLabel={g.is_personal ? "Personal" : g.name} accessibilityState={{ checked: g.id === selected?.id }} aria-checked={g.id === selected?.id} disabled={change.isPending} onPress={() => change.mutate(g.id)} style={styles.row}>
             <Ionicons name={g.is_personal ? "home-outline" : "people-outline"} size={22} color={Colors.basil} />
-            <View style={styles.copy}><Text style={styles.name}>{g.is_personal ? "Personal" : g.name}</Text><Text style={styles.label}>{g.is_personal ? "Private" : g.current_user_role === "owner" ? "Owner" : "Member"}</Text></View>
+            <View style={styles.copy}><Text style={styles.name}>{g.is_personal ? "Personal" : g.name}</Text><Text style={styles.label}>{g.is_personal ? "Private" : g.current_user_role === "owner" ? "Owner" : g.current_user_role === "admin" ? "Admin" : "Member"}</Text></View>
             {g.id === selected?.id ? <Ionicons name="checkmark-circle" color={Colors.accent} size={24} /> : null}
           </Pressable>)}
           {groups.isLoading ? <Text style={styles.label}>Loading groups...</Text> : null}

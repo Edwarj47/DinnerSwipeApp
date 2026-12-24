@@ -23,6 +23,7 @@ import { Recipe } from "@/services/types";
 import { usePlannerStore } from "@/stores/plannerStore";
 import { useMeasurementUnits } from "@/services/measurementPreferences";
 import { ingredientWeightNote } from "@/services/weightUnits";
+import { canShareRecipes } from "@/features/groups/groupAccess";
 import { useSpace } from "@/features/groups/useSpace";
 import { RecipeNutritionPanel } from "./RecipeNutritionPanel";
 import { RecipePhotoEditor } from "./RecipePhotoEditor";
@@ -222,7 +223,7 @@ export function RecipeDetailSheet({ recipe: originalRecipe, visible, onClose, on
               {ownPlanning && space.isError ? <Button label="Retry planning group" icon="refresh" onPress={() => { void space.refetch(); }} /> : null}
               {actionMutation.isPending ? <Text accessibilityLiveRegion="polite" style={styles.status}>Saving choice...</Text> : null}
               {actionMutation.error && actionMutation.variables?.recipe_id === recipe.id ? <Text accessibilityRole="alert" style={styles.error}>{actionMutation.error instanceof Error ? actionMutation.error.message : "Unable to save choice."}</Text> : null}
-              {ownPlanning && recipe.can_edit && space.groupId && actionMutation.variables?.groupId === space.groupId &&
+              {ownPlanning && recipe.can_edit && space.groupId && space.group && canShareRecipes(space.group) && actionMutation.variables?.groupId === space.groupId &&
                 actionMutation.variables.recipe_id === recipe.id && actionMutation.isError && (actionMutation.error as { status?: number }).status === 404 ? <>
                   <Text style={styles.description}>Share this recipe with {space.group?.name} before planning it there.</Text>
                   <Button label={space.canManage ? "Share and plan" : "Share and propose"} icon="share-social-outline"

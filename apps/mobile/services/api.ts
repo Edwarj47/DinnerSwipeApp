@@ -3,7 +3,7 @@ import { Platform } from "react-native";
 import * as Crypto from "expo-crypto";
 import { expireNutrition, hasTemporaryNutrition } from "./temporaryNutrition";
 import { clearPlanningReminders } from "./planningReminders";
-import { MacroConfirmation, PremiumStatus } from "./types";
+import { Household, MacroConfirmation, PremiumStatus } from "./types";
 import { apiErrorDetails } from "./apiErrors";
 import { cacheable, changeOffline, deviceOffline, findMacro, loadOffline, macroAfter, offlineAccess, offlineOwner,
   OfflineEdit, overlay, readOffline, setDeviceOffline, setOfflineOwner, useOfflineStatus } from "./offlineStore";
@@ -252,11 +252,15 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     } else if (owner && method === "GET" && cacheable(path)) {
       await remember(owner, data => {
         data.cache[path] = { data: hasTemporaryNutrition(result) ? expireNutrition(result) : result, at: Date.now() };
-        if (path === "/api/v1/households" && Array.isArray(result)) {
-          const allowed = new Set((result as { id: string }[]).map(group => group.id));
+        if (path === "/api/v1/households" || path === "/api/v1/households/current") {
+          const all = Array.isArray(result);
+          const groups = (all ? result : [result]) as Household[];
+          const allowed = new Map(groups.map(group => [group.id, group]));
           for (const key of Object.keys(data.cache)) {
-            const groupId = key.match(/\/households\/([^/]+)\//)?.[1];
-            if (groupId && !allowed.has(groupId)) delete data.cache[key];
+            const id = key.match(/\/households\/([^/]+)\//)?.[1];
+            if (!id) continue;
+            const group = allowed.get(id);
+            if ((all && !group) || (group?.grocery_access === "none" && key.includes("/grocery-lists/"))) delete data.cache[key];
           }
         }
       });

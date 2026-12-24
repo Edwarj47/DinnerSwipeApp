@@ -18,6 +18,7 @@ import { apiFetch } from "@/services/api";
 import { deviceTimeZone } from "@/services/planningPreferences";
 import { requestPlanningNotificationPermission } from "@/services/planningReminders";
 import { Household, Recipe, WeeklyPlanningSettings } from "@/services/types";
+import { canPlan, canShareRecipes } from "./groupAccess";
 import { GroupRecipeSharing } from "./GroupRecipeSharing";
 
 type Library = { items: { recipe: Recipe; enabled: boolean; is_blocked: boolean; warning_labels: string[] }[]; total: number; enabled_count: number };
@@ -27,7 +28,7 @@ type Proposals = { week_start: string; items: Proposal[] };
 export function GroupPlanningPanel({ household, initialView }: { household: Household; initialView?: "choices" }) {
   const styles = useThemedStyles(createStyles);
   const [tab, setTab] = useState<"proposals" | "library" | "choices">("proposals");
-  const owner = household.current_user_role === "owner";
+  const owner = canPlan(household);
   const { group_view } = useLocalSearchParams<{ group_view?: string }>();
   useEffect(() => { if (owner && (group_view === "choices" || initialView === "choices")) setTab("choices"); }, [owner, group_view, initialView]);
   useEffect(() => { if (!owner && tab === "choices") setTab("proposals"); }, [owner, tab]);
@@ -36,7 +37,7 @@ export function GroupPlanningPanel({ household, initialView }: { household: Hous
       { value: "proposals", label: "Proposals" }, { value: "library", label: "Shared recipes" }, ...(owner ? [{ value: "choices" as const, label: "Discover choices" }] : [])
     ]} />
     {tab === "proposals" ? <ProposalList household={household} /> : <GroupLibrary key={tab} household={household} editing={tab === "choices" && owner} />}
-    {tab === "library" ? <GroupRecipeSharing household={household} /> : null}
+    {tab === "library" && canShareRecipes(household) ? <GroupRecipeSharing household={household} /> : null}
     <GroupResetSettings household={household} />
   </View>;
 }
@@ -51,8 +52,8 @@ function GroupLibrary({ household, editing }: { household: Household; editing: b
   const [bulk, setBulk] = useState<"enable" | "disable" | null>(null);
   const [detail, setDetail] = useState<Recipe | null>(null);
   const [status, setStatus] = useTransientMessage();
-  const plan = useMutation({ mutationFn: (recipe: Recipe) => apiFetch(`/api/v1/households/${household.id}/${household.current_user_role === "owner" ? "weekly-plans/current/slots" : "proposals"}`, { method: "POST", body: JSON.stringify({ recipe_id: recipe.id }) }),
-    onSuccess: async () => { setDetail(null); setStatus(household.current_user_role === "owner" ? "Added to group week." : "Recipe proposed."); await Promise.all([client.invalidateQueries({ queryKey: ["weekly-plan", household.id] }), client.invalidateQueries({ queryKey: ["group-proposals", household.id] }), client.invalidateQueries({ queryKey: ["grocery", household.id] })]); } });
+  const plan = useMutation({ mutationFn: (recipe: Recipe) => apiFetch(`/api/v1/households/${household.id}/${canPlan(household) ? "weekly-plans/current/slots" : "proposals"}`, { method: "POST", body: JSON.stringify({ recipe_id: recipe.id }) }),
+    onSuccess: async () => { setDetail(null); setStatus(canPlan(household) ? "Added to group week." : "Recipe proposed."); await Promise.all([client.invalidateQueries({ queryKey: ["weekly-plan", household.id] }), client.invalidateQueries({ queryKey: ["group-proposals", household.id] }), client.invalidateQueries({ queryKey: ["grocery", household.id] })]); } });
   const recipes = useInfiniteQuery({ queryKey: ["group-library", household.id, search.trim()], initialPageParam: 0,
     queryFn: ({ pageParam }) => apiFetch<Library>(`/api/v1/households/${household.id}/library?limit=30&offset=${pageParam}&q=${encodeURIComponent(search.trim())}`),
     getNextPageParam: (last, pages) => pages.length * 30 < last.total ? pages.length * 30 : undefined,
@@ -90,7 +91,7 @@ function GroupLibrary({ household, editing }: { household: Household; editing: b
     {save.error ? <Text accessibilityRole="alert" style={styles.error}>{save.error.message}</Text> : null}
     {recipes.error ? <Button label="Retry recipes" icon="refresh" onPress={() => { void recipes.refetch(); }} /> : null}
     {plan.error ? <Text accessibilityRole="alert" style={styles.error}>{plan.error.message}</Text> : null}
-    <RecipeDetailSheet recipe={detail} visible={!!detail} onClose={() => setDetail(null)} planningAction={{ label: household.current_user_role === "owner" ? "Plan for group" : "Propose recipe", busy: plan.isPending, error: plan.error?.message, onPress: () => { if (detail) plan.mutate(detail); } }} />
+    <RecipeDetailSheet recipe={detail} visible={!!detail} onClose={() => setDetail(null)} planningAction={{ label: canPlan(household) ? "Plan for group" : "Propose recipe", busy: plan.isPending, error: plan.error?.message, onPress: () => { if (detail) plan.mutate(detail); } }} />
   </View>;
 }
 
@@ -99,7 +100,7 @@ function ProposalList({ household }: { household: Household }) {
   const Colors = useThemeColors();
   const client = useQueryClient();
   const base = `/api/v1/households/${household.id}`;
-  const owner = household.current_user_role === "owner";
+  const owner = canPlan(household);
   const [requestOpen, setRequestOpen] = useState(false);
   const [decision, setDecision] = useState<Proposal | null>(null);
   const [day, setDay] = useState<string | null>(null);
@@ -148,7 +149,7 @@ function ProposalList({ household }: { household: Household }) {
 
 function GroupResetSettings({ household }: { household: Household }) {
   const styles = useThemedStyles(createStyles);
-  const owner = household.current_user_role === "owner";
+  const owner = canPlan(household);
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const query = useQuery<WeeklyPlanningSettings & { personal_notify: boolean }>({ queryKey: ["group-planning-settings", household.id], queryFn: () => apiFetch(`/api/v1/households/${household.id}/planning-settings`), enabled: open });

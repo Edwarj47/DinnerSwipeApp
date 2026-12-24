@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.models.entities import (
     MealMacroConfirmation,
     MealProposalMember,
+    MealSwipe,
     User,
     UserSubscription,
 )
@@ -76,6 +77,12 @@ def test_curated_deck_proposal_approval_and_personal_isolation(
     grant_basic_access: Callable[[str], UserSubscription],
 ) -> None:
     base, member, recipe = setup_group(client, db_session, auth_headers, grant_basic_access)
+    assert (
+        client.patch(
+            f"{base}/permissions", headers=auth_headers, json={"member_grocery": "edit"}
+        ).status_code
+        == 200
+    )
     assert client.get(f"{base}/library?discover=true", headers=member).json()["items"] == []
     assert (
         client.patch(
@@ -171,6 +178,12 @@ def test_extra_requests_shared_pantry_and_macro_portions(
     grant_basic_access: Callable[[str], UserSubscription],
 ) -> None:
     base, member, recipe = setup_group(client, db_session, auth_headers, grant_basic_access)
+    assert (
+        client.patch(
+            f"{base}/permissions", headers=auth_headers, json={"member_grocery": "edit"}
+        ).status_code
+        == 200
+    )
     proposal = client.post(
         f"{base}/proposals", headers=member, json={"recipe_id": recipe["id"]}
     ).json()
@@ -281,6 +294,12 @@ def test_shared_grocery_offline_receipts_revalidate_membership(
     grant_basic_access: Callable[[str], UserSubscription],
 ) -> None:
     base, member, recipe = setup_group(client, db_session, auth_headers, grant_basic_access)
+    assert (
+        client.patch(
+            f"{base}/permissions", headers=auth_headers, json={"member_grocery": "edit"}
+        ).status_code
+        == 200
+    )
     client.post(
         f"{base}/weekly-plans/current/slots", headers=auth_headers, json={"recipe_id": recipe["id"]}
     )
@@ -505,3 +524,174 @@ def test_group_deck_rejects_unshared_private_recipes_and_applies_safety(
         ).status_code
         == 422
     )
+
+
+def test_group_admin_policy_and_offline_revocation(
+    client: TestClient,
+    db_session: Session,
+    auth_headers: dict[str, str],
+    grant_basic_access: Callable[[str], UserSubscription],
+) -> None:
+    base, member, recipe = setup_group(client, db_session, auth_headers, grant_basic_access)
+    current = client.get("/api/v1/households/current", headers=member).json()
+    assert current["grocery_access"] == "none"
+    target = next(person["id"] for person in current["members"] if person["role"] == "member")
+    role = f"{base}/members/{target}"
+    permissions = base + "/permissions"
+    groceries = base + "/grocery-lists"
+    assert client.patch(role, headers=member, json={"role": "admin"}).status_code == 403
+    assert client.patch(role, headers=auth_headers, json={"role": "owner"}).status_code == 422
+    assert (
+        client.patch(
+            f"{base}/members/{current['owner']['id']}", headers=auth_headers, json={"role": "admin"}
+        ).status_code
+        == 409
+    )
+    assert client.get(groceries + "/current", headers=member).status_code == 403
+    assert client.get(groceries + "/pantry", headers=member).status_code == 403
+    private = client.post("/api/v1/recipes", headers=member, json={"name": "Secret recipe"}).json()
+    assert client.get("/api/v1/recipes/" + private["id"], headers=auth_headers).status_code == 404
+    assert (
+        client.post(
+            base + "/recipes", headers=member, json={"recipe_id": private["id"]}
+        ).status_code
+        == 403
+    )
+    assert client.patch(role, headers=auth_headers, json={"role": "admin"}).status_code == 200
+    assert (
+        client.patch(permissions, headers=member, json={"member_grocery": "view"}).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            base + "/weekly-plans/current/slots", headers=member, json={"recipe_id": recipe["id"]}
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            groceries + "/current/items", headers=member, json={"display_name": "Rice"}
+        ).status_code
+        == 200
+    )
+    item = client.get(groceries + "/current", headers=member).json()["items"][0]
+    payload = {
+        "operation_id": str(uuid4()),
+        "kind": "grocery_update",
+        "household_id": current["id"],
+        "target_id": item["id"],
+        "revision": item["revision"],
+        "values": {"is_checked": True},
+    }
+    assert client.post("/api/v1/offline/sync", headers=member, json=payload).status_code == 200
+    rules = {"admin_grocery": "view", "admin_manage_members": True, "admin_planning": True}
+    assert client.patch(permissions, headers=auth_headers, json=rules).status_code == 200
+    assert client.post("/api/v1/offline/sync", headers=member, json=payload).status_code == 403
+    assert (
+        client.post(
+            base + "/weekly-plans/current/slots", headers=member, json={"recipe_id": recipe["id"]}
+        ).status_code
+        == 200
+    )
+    assert client.get(groceries + "/current", headers=member).status_code == 200
+    assert client.get(groceries + "/pantry", headers=member).status_code == 200
+    for change in (
+        {"admin_grocery": "edit"},
+        {"member_grocery": "edit"},
+        {"admin_manage_members": False},
+    ):
+        assert client.patch(permissions, headers=member, json=change).status_code == 403
+    assert (
+        client.patch(permissions, headers=member, json={"member_grocery": "view"}).status_code
+        == 200
+    )
+    assert client.patch(role, headers=auth_headers, json={"role": "member"}).status_code == 200
+    assert client.get(groceries + "/current", headers=member).status_code == 200
+    path = groceries + "/items/" + item["id"]
+    assert client.delete(path, headers=member).status_code == 403
+    assert client.patch(path, headers=member, json={"is_checked": False}).status_code == 403
+    assert client.post(path + "/pantry", headers=member).status_code == 403
+    assert client.post(groceries + "/current/regenerate", headers=member).status_code == 403
+    assert (
+        client.post(
+            groceries + "/current/items", headers=member, json={"display_name": "Rice"}
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            groceries + "/pantry", headers=member, json={"normalized_name": "rice"}
+        ).status_code
+        == 403
+    )
+
+
+def test_second_chances_and_batch_tags(
+    client: TestClient,
+    db_session: Session,
+    auth_headers: dict[str, str],
+    grant_basic_access: Callable[[str], UserSubscription],
+) -> None:
+    base, member, recipe = setup_group(client, db_session, auth_headers, grant_basic_access)
+    other = client.post(
+        "/api/v1/recipes",
+        headers=auth_headers,
+        json={"name": "Weeknight soup", "tags": ["Soup", "soup"]},
+    ).json()
+    ids = [recipe["id"], other["id"]]
+    tags = {"recipe_ids": ids, "tags": [" Fast  food ", "fast food"], "action": "add"}
+    assert client.patch("/api/v1/recipes/tags", headers=member, json=tags).status_code == 404
+    assert client.patch("/api/v1/recipes/tags", headers=auth_headers, json=tags).json() == {
+        "changed": 2
+    }
+    assert client.patch("/api/v1/recipes/tags", headers=auth_headers, json=tags).json() == {
+        "changed": 0
+    }
+    assert client.patch(
+        "/api/v1/recipes/tags", headers=auth_headers, json=tags | {"action": "remove"}
+    ).json() == {"changed": 2}
+    assert client.get("/api/v1/recipes/" + other["id"], headers=auth_headers).json()["tags"] == [
+        "soup"
+    ]
+    client.patch(base + "/discover-choices", headers=auth_headers, json={"enable_ids": ids})
+    swipe = {"household_id": base.split("/")[-1], "session_id": "test", "recipe_id": recipe["id"]}
+    for action in ("skip", "favorite", "add"):
+        assert (
+            client.post(
+                "/api/v1/recipes/swipes", headers=member, json=swipe | {"action": action}
+            ).status_code
+            == 200
+        )
+
+    def deck(headers: dict[str, str]) -> dict[str, Any]:
+        return {
+            item["recipe"]["id"]: item["recipe"]
+            for item in client.get(base + "/library?discover=true", headers=headers).json()["items"]
+        }
+
+    assert deck(auth_headers)[recipe["id"]]["weekly_group_likes"] == 1
+    assert deck(auth_headers)[recipe["id"]]["second_chance"]
+    assert not deck(member)[recipe["id"]]["second_chance"]
+    assert not deck(auth_headers)[other["id"]]["second_chance"]
+
+    # The skip is current, but neither an old favorite nor a withdrawn choice counts.
+    events = db_session.scalars(select(MealSwipe).where(MealSwipe.recipe_id == recipe["id"]))
+    for event in events:
+        if event.action == "favorite":
+            event.created_at -= timedelta(days=8)
+        elif event.action == "add":
+            event.undone_at = event.created_at
+    db_session.commit()
+    assert deck(auth_headers)[recipe["id"]]["weekly_group_likes"] == 0
+    assert not deck(auth_headers)[recipe["id"]]["second_chance"]
+    assert (
+        client.post(
+            "/api/v1/recipes/swipes", headers=member, json=swipe | {"action": "favorite"}
+        ).status_code
+        == 200
+    )
+    assert deck(auth_headers)[recipe["id"]]["second_chance"]
+    client.post(
+        base + "/weekly-plans/current/slots", headers=auth_headers, json={"recipe_id": recipe["id"]}
+    )
+    assert not deck(auth_headers)[recipe["id"]]["second_chance"]

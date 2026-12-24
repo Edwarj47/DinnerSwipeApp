@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from urllib.parse import quote_plus
+from urllib.parse import quote, quote_plus
 
 GroceryRetailerKey = str
 
@@ -30,6 +30,14 @@ class WalmartSearchLinkAdapter(RetailerAdapter):
         return f"https://www.walmart.com/search?q={quote_plus(query)}"
 
 
+class AldiSearchLinkAdapter(RetailerAdapter):
+    retailer_name = "aldi"
+    display_name = "ALDI"
+
+    def build_search_url(self, query: str) -> str:
+        return f"https://www.aldi.us/store/aldi/search/{quote(query, safe='')}"
+
+
 class PublixSearchLinkAdapter(RetailerAdapter):
     retailer_name = "publix"
     display_name = "Publix"
@@ -56,6 +64,7 @@ class InstacartSearchLinkAdapter(RetailerAdapter):
 
 RETAILER_ADAPTERS: dict[GroceryRetailerKey, type[RetailerAdapter]] = {
     "walmart": WalmartSearchLinkAdapter,
+    "aldi": AldiSearchLinkAdapter,
     "publix": PublixSearchLinkAdapter,
     "kroger": KrogerSearchLinkAdapter,
     "instacart": InstacartSearchLinkAdapter,

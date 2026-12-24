@@ -29,7 +29,10 @@ export function RecipePhotoPicker({ onSelect, disabled = false }: { onSelect: (i
   async function nativePhoto(take: boolean) {
     const permission = take ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) throw new Error(take ? "Allow camera access in device settings to take a photo." : "Allow photo access in device settings to choose a photo.");
-    const options = { mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.8 };
+    const options: ImagePicker.ImagePickerOptions = {
+      mediaTypes: ["images"], quality: 0.8,
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible
+    };
     const result = take ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];

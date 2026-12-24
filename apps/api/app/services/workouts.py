@@ -42,22 +42,11 @@ def lock_user(db: Session, user: User) -> None:
     db.execute(select(User.id).where(User.id == user.id).with_for_update()).one()
 
 
-def is_owner(db: Session, user: User, group: Household) -> bool:
-    return (
-        db.scalar(
-            select(HouseholdMember.role).where(
-                HouseholdMember.household_id == group.id, HouseholdMember.user_id == user.id
-            )
-        )
-        == "owner"
-    )
-
-
 def scope(
     db: Session, user: User, household_id: str | None, *, owner: bool = False
 ) -> tuple[Household | None, date]:
     if household_id:
-        group = group_planning.authorize(db, user, household_id, owner=owner)
+        group = group_planning.authorize(db, user, household_id, owner=owner, workouts=True)
     else:
         lock_user(db, user)
         group = None
@@ -138,6 +127,7 @@ def serialize_template(
         "id": template.id,
         "title": template.title,
         "category": template.category,
+        "activity_type": template.activity_type,
         "photo_url": template.photo_url or brand_photo(),
         "photo_reference": template.photo_url,
         "photo_credit": photo_credit_for(
@@ -162,6 +152,8 @@ def routine_revision(snapshot: dict[str, Any]) -> str:
         key: snapshot.get(key)
         for key in ("id", "title", "category", "description", "exercises", "photo_reference")
     }
+    if snapshot.get("activity_type"):
+        fields["activity_type"] = snapshot["activity_type"]
     return hashlib.sha256(
         json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
@@ -204,7 +196,7 @@ def templates(
     db: Session, user: User, household_id: str | None, discover: bool, limit: int, offset: int
 ) -> dict[str, Any]:
     if household_id:
-        group_planning.authorize(db, user, household_id)
+        group_planning.authorize(db, user, household_id, workouts=True)
     query = template_query(user, household_id)
     if household_id and discover:
         query = query.where(WorkoutTemplateShare.discover_enabled.is_(True))
@@ -246,6 +238,7 @@ def save_template(
 ) -> WorkoutTemplate:
     lock_user(db, user)
     values = payload.model_dump(mode="json")
+    values["exercises"] = [step.model_dump(exclude_none=True) for step in payload.exercises]
     values["photo_url"] = canonical_photo(
         db, user, None if values["photo_url"] == brand_photo() else values["photo_url"]
     )
@@ -268,7 +261,7 @@ def save_template(
 
 
 def share_templates(db: Session, user: User, household_id: str, template_ids: list[str]) -> None:
-    group_planning.authorize(db, user, household_id)
+    group_planning.authorize(db, user, household_id, workouts=True, sharing=True)
     ids = set(template_ids)
     owned = {
         row.id: row
@@ -312,7 +305,7 @@ def share_templates(db: Session, user: User, household_id: str, template_ids: li
 def discover_choices(
     db: Session, user: User, household_id: str, enable_ids: list[str], disable_ids: list[str]
 ) -> None:
-    group_planning.authorize(db, user, household_id, owner=True)
+    group_planning.authorize(db, user, household_id, owner=True, workouts=True)
     enable, disable = set(enable_ids), set(disable_ids)
     if enable & disable:
         raise HTTPException(422, "A template cannot be both enabled and disabled.")
@@ -700,7 +693,7 @@ def account_export(db: Session, user: User) -> dict[str, Any]:
     def owned_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
         return {
             key: deepcopy(snapshot.get(key))
-            for key in ("id", "title", "category", "description", "exercises")
+            for key in ("id", "title", "category", "activity_type", "description", "exercises")
         }
 
     return {
@@ -765,8 +758,15 @@ def serialize_proposal(db: Session, user: User, proposal: WorkoutProposal) -> di
 def propose(db: Session, user: User, household_id: str, template_id: str) -> WorkoutProposal:
     group, week = scope(db, user, household_id)
     assert group
-    if is_owner(db, user, group):
-        raise HTTPException(403, "The group owner can schedule workouts directly.")
+    from app.services.group_permissions import can_plan
+
+    role = db.scalar(
+        select(HouseholdMember.role).where(
+            HouseholdMember.household_id == group.id, HouseholdMember.user_id == user.id
+        )
+    )
+    if role and can_plan(group, role, workouts=True):
+        raise HTTPException(403, "You can schedule workouts directly.")
     template = require_template(db, user, template_id, household_id, enabled=True)
     proposal = db.scalar(
         select(WorkoutProposal)
@@ -865,7 +865,7 @@ def log_template(
     db: Session, user: User, template_id: str, household_id: str | None = None
 ) -> dict[str, Any]:
     if household_id:
-        group_planning.authorize(db, user, household_id)
+        group_planning.authorize(db, user, household_id, workouts=True)
         template = require_template(db, user, template_id, household_id)
         return routine_snapshot(db, template, household_id)
     owner_id = db.scalar(select(WorkoutTemplate.owner_id).where(WorkoutTemplate.id == template_id))
@@ -888,7 +888,7 @@ def log_template(
         )
         if household_id:
             # Match the group-before-template lock order used by scheduling and sharing.
-            group_planning.authorize(db, user, household_id)
+            group_planning.authorize(db, user, household_id, workouts=True)
             template = require_template(db, user, template_id, household_id)
             return routine_snapshot(db, template, household_id)
     raise HTTPException(404, "Workout template not found")
@@ -921,7 +921,7 @@ def save_log(db: Session, user: User, request_uuid: str, payload: LogInput) -> W
             if not slot or not plan or slot.template_id != template_id:
                 raise HTTPException(404, "Scheduled workout not found")
             if plan.household_id:
-                group_planning.authorize(db, user, plan.household_id)
+                group_planning.authorize(db, user, plan.household_id, workouts=True)
             elif plan.user_id != user.id:
                 raise HTTPException(404, "Scheduled workout not found")
             snapshot = deepcopy(slot.snapshot)

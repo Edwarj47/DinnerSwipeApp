@@ -3,14 +3,14 @@ import { useLocalSearchParams } from "expo-router";
 import { TourTarget } from "@/features/onboarding/TourTarget";
 import { Screen } from "@/components/Screen";
 import { SegmentedControl } from "@/components/SegmentedControl";
-import { useSpace } from "@/features/groups/useSpace";
+import { useWorkoutSpace } from "@/features/groups/useSpace";
 import { WorkoutLibrary } from "./WorkoutLibrary";
 import { WorkoutProgress } from "./WorkoutProgress";
 import { WorkoutSessions } from "./WorkoutSessions";
 import { useWorkoutOwner } from "./WorkoutRuntime";
 import { WorkoutHeader, WorkoutSpaceSelector } from "./ui";
 
-export function WorkoutsScreen() { const space = useSpace(), owner = useWorkoutOwner(); return <Content key={`${owner}:${space.key}`} />; }
+export function WorkoutsScreen() { const space = useWorkoutSpace(), owner = useWorkoutOwner(); return <Content key={`${owner}:${space.key}`} />; }
 function Content() {
   const [view, setView] = useState<"library" | "sessions" | "progress">("library");
   const params = useLocalSearchParams<{ workout_view?: string; tour?: string }>();

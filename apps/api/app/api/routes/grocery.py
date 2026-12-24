@@ -1,21 +1,36 @@
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.api.deps import BasicUser, DbDep
-from app.models.entities import GroceryList, GroceryListItem, PantryItem, User, WeeklyPlan
-from app.schemas.common import GroceryManualItemIn, PantryCoverageIn, PantryItemIn
+from app.models.entities import (
+    GroceryList,
+    GroceryListItem,
+    PantryItem,
+    User,
+    UserProfile,
+    WeeklyPlan,
+)
+from app.schemas.common import (
+    GroceryManualItemIn,
+    GroceryPreferences,
+    PantryCoverageIn,
+    PantryItemIn,
+)
 from app.services.grocery_groups import recipe_grocery_groups
 from app.services.pantry import (
     grocery_requirements,
     pantry_adjusted_requirements,
     requirement_fingerprint,
+    unit_key,
     update_manual_pantry,
 )
-from app.services.parsing import normalize_name
+from app.services.parsing import item_parts, normalize_name
 from app.services.recipes import category_for, get_or_create_current_plan, regenerate_grocery_list
 from app.services.retailers import WalmartSearchLinkAdapter, get_retailer_adapter
 
@@ -25,13 +40,57 @@ group_router = APIRouter(
 )
 
 
+def _organization(profile: UserProfile) -> dict[str, Any]:
+    stored = (profile.notification_preferences or {}).get("grocery_organization")
+    if not isinstance(stored, dict):
+        return {}
+    result = {
+        key: stored[key] for key in ("stores", "categories") if isinstance(stored.get(key), dict)
+    }
+    if stored.get("view") in ("category", "recipe", "store"):
+        result["view"] = stored["view"]
+    return result
+
+
+@router.patch("/preferences")
+def organize_groceries(
+    payload: GroceryPreferences, db: DbDep, current_user: BasicUser
+) -> dict[str, str]:
+    profile = db.scalar(
+        select(UserProfile)
+        .where(UserProfile.user_id == current_user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    assert profile is not None
+    preferences = dict(profile.notification_preferences or {})
+    organization = _organization(profile)
+    if payload.view:
+        organization["view"] = payload.view
+    if payload.stores is not None:
+        organization["stores"] = payload.stores
+    if payload.item:
+        key = normalize_name(payload.item)
+        categories = dict(organization.get("categories", {}))
+        if payload.category:
+            categories[key] = payload.category
+        else:
+            categories.pop(key, None)
+        if len(categories) > 1000:
+            raise HTTPException(status_code=422, detail="Too many custom grocery categories.")
+        organization["categories"] = categories
+    profile.notification_preferences = {**preferences, "grocery_organization": organization}
+    db.commit()
+    return {"status": "updated"}
+
+
 def _plan(
     db: Session, user: User, household_id: str | None = None, *, lock: bool = False
 ) -> WeeklyPlan:
     if household_id:
         from app.services.group_planning import current_plan
 
-        return current_plan(db, user, household_id)
+        return current_plan(db, user, household_id, groceries="edit" if lock else "view")
     return get_or_create_current_plan(db, user, lock=lock)
 
 
@@ -47,7 +106,7 @@ def regenerate(
     db: DbDep, current_user: BasicUser, household_id: str | None = None
 ) -> dict[str, object]:
     plan = _plan(db, current_user, household_id, lock=True)
-    grocery = regenerate_grocery_list(db, current_user, plan, preserve_edits=True)
+    grocery = regenerate_grocery_list(db, current_user, plan, preserve_edits=True, commit=False)
     return list_current(db, current_user, grocery.id, household_id)
 
 
@@ -78,33 +137,40 @@ def list_current(
             )
         )
     if not grocery:
-        grocery = regenerate_grocery_list(db, current_user, plan)
+        grocery = regenerate_grocery_list(db, current_user, plan, commit=False)
     items = db.scalars(
         select(GroceryListItem)
         .where(GroceryListItem.grocery_list_id == grocery.id)
         .order_by(GroceryListItem.category, GroceryListItem.display_name)
     ).all()
     adapter = get_retailer_adapter(current_user.profile.preferred_grocery_retailer)
-    serialized = [
-        {
-            "id": item.id,
-            "revision": item.updated_at.isoformat(),
-            "normalized_name": item.normalized_name,
-            "display_name": item.display_name,
-            "quantity": item.quantity,
-            "required_quantity": item.required_quantity,
-            "unit": item.unit,
-            "category": item.category,
-            "is_checked": item.is_checked,
-            "walmart_search_url": item.walmart_search_url,
-            "retailer_name": adapter.retailer_name,
-            "retailer_display_name": adapter.display_name,
-            "retailer_search_url": adapter.build_search_url(item.normalized_name),
-            "match_status": item.match_status,
-            "notes": item.notes,
-        }
-        for item in items
-    ]
+    organization = _organization(current_user.profile)
+    stores = organization.get("stores", {})
+    serialized = []
+    for item in items:
+        category = organization.get("categories", {}).get(item.normalized_name, item.category)
+        retailer = get_retailer_adapter(stores.get(category, adapter.retailer_name))
+        label, parsed_quantity, parsed_unit = item_parts(item.display_name)
+        product = " ".join(label.lower().split()) or item.normalized_name
+        serialized.append(
+            {
+                "id": item.id,
+                "revision": item.updated_at.isoformat(),
+                "normalized_name": item.normalized_name,
+                "display_name": label,
+                "quantity": item.quantity if item.quantity is not None else parsed_quantity,
+                "required_quantity": item.required_quantity,
+                "unit": item.unit or parsed_unit,
+                "category": category,
+                "is_checked": item.is_checked,
+                "walmart_search_url": WalmartSearchLinkAdapter().build_search_url(product),
+                "retailer_name": retailer.retailer_name,
+                "retailer_display_name": retailer.display_name,
+                "retailer_search_url": retailer.build_search_url(product),
+                "match_status": item.match_status,
+                "notes": item.notes,
+            }
+        )
     db.commit()
     return {
         "id": grocery.id,
@@ -112,6 +178,8 @@ def list_current(
         "weekly_plan_id": plan.id,
         "retailer_name": adapter.retailer_name,
         "retailer_display_name": adapter.display_name,
+        "view": organization.get("view", "category"),
+        "stores": stores,
         "items": serialized,
         "recipe_groups": recipe_grocery_groups(db, plan, serialized),
         "pantry_coverage_version": 1,
@@ -124,7 +192,7 @@ def _owned_grocery_item(
     if household_id:
         from app.services.group_planning import authorize
 
-        authorize(db, current_user, household_id)
+        authorize(db, current_user, household_id, groceries="edit")
     item = db.scalar(
         select(GroceryListItem)
         .join(GroceryList, GroceryList.id == GroceryListItem.grocery_list_id)
@@ -151,17 +219,19 @@ def add_manual_item(
         )
     )
     if not grocery:
-        grocery = regenerate_grocery_list(db, current_user, plan)
-    normalized_name = normalize_name(payload.display_name)
+        grocery = regenerate_grocery_list(db, current_user, plan, commit=False)
+    product, amount, measure = item_parts(payload.display_name)
+    normalized_name = normalize_name(product)
+    quantity = payload.quantity if payload.quantity is not None else amount
     if not normalized_name:
         raise HTTPException(status_code=400, detail="Item name is required")
-    unit = payload.unit.strip() if payload.unit else None
+    unit = payload.unit.strip() if payload.unit else measure
     item = GroceryListItem(
         grocery_list_id=grocery.id,
         normalized_name=normalized_name,
-        display_name=payload.display_name.strip(),
-        quantity=payload.quantity,
-        required_quantity=payload.quantity,
+        display_name=product,
+        quantity=quantity,
+        required_quantity=quantity,
         unit=unit or None,
         category=payload.category.strip().lower() or "household",
         walmart_search_url=WalmartSearchLinkAdapter().build_search_url(normalized_name),
@@ -362,14 +432,14 @@ def _refresh_pantry_list(
         )
     ).all()
     for row in rows:
-        bucket = desired.pop((row.normalized_name, row.unit), None)
+        bucket = desired.pop((row.normalized_name, unit_key(row.unit)), None)
         if bucket is None:
             db.delete(row)
         else:
             row.quantity = round(bucket["quantity"], 2) if bucket["quantity"] is not None else None
             row.required_quantity = bucket["required_quantity"]
             row.notes = bucket["notes"]
-    for (_name, unit), bucket in desired.items():
+    for bucket in desired.values():
         db.add(
             GroceryListItem(
                 grocery_list_id=grocery.id,
@@ -377,7 +447,7 @@ def _refresh_pantry_list(
                 display_name=bucket["display_name"],
                 quantity=round(bucket["quantity"], 2) if bucket["quantity"] is not None else None,
                 required_quantity=bucket["required_quantity"],
-                unit=unit,
+                unit=bucket["unit"],
                 category=category_for(name),
                 walmart_search_url=WalmartSearchLinkAdapter().build_search_url(name),
                 match_status="search_link",

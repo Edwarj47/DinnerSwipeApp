@@ -10,6 +10,7 @@ import { todayISO } from "@/features/premium/macroDates";
 import { displayWorkoutWeight, updateWorkoutPreferences, useWorkoutMode, weightInKg, WorkoutWeightUnit } from "@/services/workoutMode";
 import { saveWorkoutPerformance } from "./api";
 import { ActualSet, buildPerformance, emptyActualSet, initialPerformance, performanceFromLog } from "./performance";
+import { summarizeStep } from "./builder";
 import { WorkoutLog, WorkoutTemplate } from "./types";
 import { WorkoutField, WorkoutSheet, useStyles } from "./ui";
 
@@ -54,7 +55,8 @@ export function PerformanceForm({ template, existing, slotId, groupId, onClose, 
     <SegmentedControl value={unit} accessibilityLabel="Workout weight unit" disabled={busy || unitBusy} options={[{ value: "kg", label: "kg" }, { value: "lb", label: "lb" }]} onChange={next => { void changeUnit(next); }} />
     {template.exercises.map((exercise, i) => <View key={i} style={styles.section}>
       <Text style={styles.title}>{exercise.name}</Text>
-      <Text style={styles.muted}>{[exercise.sets ? `${exercise.sets} sets` : "", exercise.reps ? `${exercise.reps} reps` : "", exercise.duration_seconds ? `${exercise.duration_seconds}s` : ""].filter(Boolean).join(" / ")}</Text>
+      <Text style={styles.muted}>{exercise.repeat_group ? exercise.sets + " sets / " : ""}{summarizeStep(exercise)}</Text>
+      {exercise.notes ? <Text style={styles.muted}>{exercise.notes}</Text> : null}
       {exercises[i].sets.map((set, row) => <View key={row} style={{ gap: 8 }}>
         <View style={styles.row}><Text style={[styles.label, styles.copy]}>Set {row + 1}</Text><Button label="" icon="remove-circle-outline" accessibilityLabel={`Remove ${exercise.name} set ${row + 1}`} disabled={busy || exercises[i].sets.length <= 1} onPress={() => setExercises(all => all.map((item, index) => index !== i ? item : { ...item, sets: item.sets.filter((_, n) => n !== row) }))} /></View>
         <View style={[styles.row, { alignItems: "flex-start" }]}>

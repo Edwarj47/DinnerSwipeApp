@@ -2,8 +2,10 @@ import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocalSearchParams } from "expo-router";
-import { Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 
+import { ChoiceField } from "@/components/ChoiceField";
+import { categories, GroceryView, Organization, retailers, shoppingSections } from "@/features/grocery/organization";
 import { Button } from "@/components/Button";
 import { useTransientMessage } from "@/components/useTransientMessage";
 import { Screen } from "@/components/Screen";
@@ -37,23 +39,41 @@ type GroceryItem = {
 };
 type PantryItem = { id: string; normalized_name: string; category: string; coverage_mode?: string; quantity?: number | null; unit?: string | null; week_start?: string | null; needs_confirmation?: boolean };
 type RecipeGroup = { recipe_id: string | null; recipe_name: string; items: GroceryItem[] };
-type GroceryListResponse = { items: GroceryItem[]; recipe_groups?: RecipeGroup[]; retailer_display_name?: string; pantry_coverage_version?: number };
+type GroceryListResponse = Organization & { items: GroceryItem[]; recipe_groups?: RecipeGroup[]; retailer_display_name?: string; pantry_coverage_version?: number };
 type GroceryMode = "list" | "add" | "pantry";
 type GroceryPatch = { sequence: number; item: GroceryItem; patch: Partial<GroceryItem> };
 
 export default function GroceryScreen() {
   const space = useSpace();
-  return <GroceryContent key={space.key} />;
+  const styles = useThemedStyles(createStyles);
+  const client = useQueryClient();
+  useEffect(() => {
+    if (space.groupId && space.groceryAccess === "none") {
+      for (const key of ["grocery", "pantry"]) client.removeQueries({ queryKey: [key, space.groupId] });
+    }
+  }, [space.groupId, space.groceryAccess, client]);
+  if (space.groupId && space.groceryAccess === "none" && !space.isError) {
+    return <Screen contentWidth={960} header={<Text style={styles.title}>Grocery List</Text>}>
+      <SpaceSelector label="Shopping for" />
+      <Text style={styles.empty}>Grocery access is off for your role in this group.</Text>
+    </Screen>;
+  }
+  return <GroceryContent key={space.key + ":" + space.groceryAccess} />;
 }
 
 function GroceryContent() {
   const styles = useThemedStyles(createStyles);
   const Colors = useThemeColors();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / fontScale < 370;
   const space = useSpace();
   const apiFetch = <T,>(path: string, init?: RequestInit) => init ? remoteFetch<T>(space.path(path), init) : remoteFetch<T>(space.path(path));
   const weightUnit = useMeasurementUnits().ingredient_weight;
   const queryClient = useQueryClient();
   const [status, setStatus] = useTransientMessage();
+  const [viewOverride, setView] = useState<GroceryView>();
+  const [settings, setSettings] = useState(false);
+  const [manualCategory, setManualCategory] = useState("household");
   const [mode, setMode] = useState<GroceryMode>("list");
   const params = useLocalSearchParams<{ mode?: string; tour?: string }>();
   useEffect(() => {
@@ -70,6 +90,7 @@ function GroceryContent() {
   const pendingRef = useRef(pendingPatches);
   const sequence = useRef(0);
   const queuedEdits = useOfflineStatus(state => state.edits);
+  const canEdit = !space.groupId || space.groceryAccess === "edit";
   const groceryKey = space.queryKey("grocery");
   const { data, error: loadError } = useQuery<GroceryListResponse>({ queryKey: groceryKey, queryFn: ({ signal }) => apiFetch<GroceryListResponse>("/api/v1/grocery-lists/current", { signal }), enabled: !space.isLoading && !space.isError, refetchInterval: space.groupId ? 30_000 : false });
   const { data: pantry } = useQuery<PantryItem[]>({ queryKey: space.queryKey("pantry"), queryFn: () => apiFetch<PantryItem[]>("/api/v1/grocery-lists/pantry"), enabled: !space.isLoading && !space.isError, refetchInterval: space.groupId ? 30_000 : false });
@@ -84,13 +105,22 @@ function GroceryContent() {
     return { ...current, items: current.items.map(item => changes.has(item.id) ? { ...item, ...changes.get(item.id) } : item) };
   }, [data, queuedEdits, pendingPatches, space.groupId]);
   const pantryReady = list?.pantry_coverage_version === 1;
+  const view = viewOverride ?? list?.view ?? "category";
+  const organize = useMutation({
+    scope: { id: "grocery-organization" },
+    mutationFn: (changes: Organization & { item?: string; category?: string | null }) =>
+      remoteFetch("/api/v1/grocery-lists/preferences", { method: "PATCH", body: JSON.stringify(changes) }),
+    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ["grocery"] }); },
+    onError: () => setView(undefined)
+  });
   const grouped = useMemo<RecipeGroup[]>(() => {
     if (!list) return [];
+    if (view !== "recipe") return shoppingSections(list.items, view, list.retailer_display_name);
     if (!list.recipe_groups) return list.items.length ? [{ recipe_id: null, recipe_name: "Shopping items", items: list.items }] : [];
     const shopping = new Map(list.items.map(item => [item.id, item]));
     // The canonical rows also contain queued offline edits shared by all recipe groups.
     return list.recipe_groups.map(group => ({ ...group, items: group.items.filter(item => shopping.has(item.id)).map(item => ({ ...item, ...shopping.get(item.id) })) }));
-  }, [list]);
+  }, [list, view]);
   const refreshPantry = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["pantry"] }),
@@ -158,14 +188,15 @@ function GroceryContent() {
           display_name: manualName.trim(),
           quantity: manualQty ? Number(manualQty) : null,
           unit: manualUnit.trim() || null,
-          category: "household"
+          category: manualCategory
         })
       }),
     onSuccess: async () => {
       setManualName("");
       setManualQty("");
       setManualUnit("");
-      setStatus("Household item added.");
+      setManualCategory("household");
+      setStatus("Item added.");
       setMode("list");
       await queryClient.invalidateQueries({ queryKey: ["grocery"] });
     }
@@ -177,33 +208,33 @@ function GroceryContent() {
       await refreshPantry();
     }
   });
-  const error = [loadError, regen.error, patchItem.error, deleteItem.error, addManual.error, deletePantry.error].find(Boolean);
+  const error = [loadError, organize.error, regen.error, patchItem.error, deleteItem.error, addManual.error, deletePantry.error].find(Boolean);
   if (space.isLoading || space.isError) return <Screen contentWidth={960} header={<Text style={styles.title}>Grocery List</Text>}><Text style={styles.subtitle}>{space.isError ? "Couldn't load your kitchen." : "Loading your kitchen..."}</Text>{space.isError ? <Button label="Retry kitchen" icon="refresh" onPress={() => { void space.refetch(); }} /> : null}</Screen>;
   return (
     <Screen contentWidth={960} header={
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>Grocery List</Text>
-          <Text style={styles.subtitle}>{itemsLeft} left to grab • {data?.retailer_display_name ?? "Walmart"} links</Text>
+          <Text style={styles.subtitle}>{itemsLeft} left to grab{canEdit ? "" : " · View only"}</Text>
         </View>
-        <Button label="" accessibilityLabel="Regenerate groceries" icon="sync" onPress={() => regen.mutate()} />
+        {canEdit && mode !== "pantry" ? <Button label="" icon={mode === "add" ? "close" : "add"} variant="primary" accessibilityLabel={mode === "add" ? "Close item form" : "Add"} onPress={() => { setSettings(false); setMode(mode === "add" ? "list" : "add"); }} /> : null}
+        {canEdit ? <Button label="" accessibilityLabel="Regenerate groceries" icon="sync" onPress={() => regen.mutate()} /> : null}
       </View>}>
       <SpaceSelector label="Shopping for" />
       {status ? <Text style={styles.status}>{status}</Text> : null}
       {error ? <Text accessibilityRole="alert" style={{ color: Colors.danger, marginBottom: 10 }}>{error.message}</Text> : null}
       <TourTarget id="grocery-list"><SegmentedControl
         accessibilityLabel="Grocery sections"
-        value={mode}
+        value={mode === "add" ? "list" : mode}
         onChange={setMode}
         options={[
           { label: "List", value: "list" },
-          { label: "Add", value: "add" },
           { label: "Pantry", value: "pantry" }
         ]}
       /></TourTarget>
-      {mode === "add" ? (
+      {canEdit && mode === "add" ? (
       <View style={styles.panel}>
-        <Text style={styles.sectionTitle}>Add household item</Text>
+        <Text style={styles.sectionTitle}>Add item</Text>
         <View style={styles.nameField}>
           <Text style={styles.fieldLabel}>Item name</Text>
           <TextInput accessibilityLabel="Manual item name" value={manualName} onChangeText={setManualName} maxLength={180}
@@ -221,34 +252,54 @@ function GroceryContent() {
               placeholder="e.g. rolls" placeholderTextColor={Colors.muted} style={[styles.input, styles.formInput]} />
           </View>
         </View>
+        <ChoiceField label="Category" options={categories} value={manualCategory} onChange={setManualCategory} />
         <Button label={addManual.isPending ? "Adding..." : "Add"} accessibilityLabel="Add household item" icon="add" variant="primary"
-          disabled={!manualName.trim() || addManual.isPending} onPress={() => addManual.mutate()} />
+          disabled={!manualName.trim() || addManual.isPending || (!!manualQty && !(Number(manualQty) > 0 && Number(manualQty) <= 9999))} onPress={() => addManual.mutate()} />
       </View>
       ) : null}
       {mode === "pantry" ? (
       <TourTarget id="grocery-pantry"><View style={styles.panel}>
         <Text style={styles.sectionTitle}>In pantry</Text>
-        {!pantryReady ? <Text style={styles.meta}>Pantry updates are temporarily unavailable.</Text> : null}
-        <View style={styles.inputRow}>
+        {canEdit && !pantryReady ? <Text style={styles.meta}>Pantry updates are temporarily unavailable.</Text> : null}
+        {canEdit ? <View style={styles.inputRow}>
           <TextInput accessibilityLabel="Pantry item" value={pantryName} onChangeText={setPantryName} placeholder="Salt, olive oil, rice" placeholderTextColor={Colors.muted} style={styles.input} />
           <Button label="Add" icon="add" disabled={!pantryReady || !pantryName.trim()} onPress={() => setPantrySelection({ name: pantryName.trim(), normalizedName: pantryName.trim(), category: "pantry" })} />
-        </View>
+        </View> : null}
         <View style={styles.chips}>
           {(pantry ?? []).map((item: PantryItem) => (
             <View key={item.id} style={styles.pantryRow}>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Update ${item.normalized_name} pantry`} disabled={!pantryReady} style={{ flex: 1, gap: 3 }} onPress={() => setPantrySelection({ name: item.normalized_name, normalizedName: item.normalized_name, category: item.category, stockQuantity: item.quantity, stockUnit: item.unit })}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Update ${item.normalized_name} pantry`} disabled={!canEdit || !pantryReady} style={{ flex: 1, gap: 3 }} onPress={() => setPantrySelection({ name: item.normalized_name, normalizedName: item.normalized_name, category: item.category, stockQuantity: item.quantity, stockUnit: item.unit })}>
                 <Text style={styles.pantryText}>{item.normalized_name}</Text>
                 <Text style={styles.meta}>{item.coverage_mode === "quantity" ? `${formatQuantity({ quantity: item.quantity ?? null, unit: item.unit ?? null }, weightUnit)} on hand` : item.needs_confirmation ? "Confirm this week's coverage" : item.coverage_mode === "enough" ? "Enough for this week's meals" : "Confirm stock amount"}</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${item.normalized_name} from pantry`} disabled={deletePantry.isPending} onPress={() => deletePantry.mutate(item)} style={styles.removePantry}>
+              {canEdit ? <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${item.normalized_name} from pantry`} disabled={deletePantry.isPending} onPress={() => deletePantry.mutate(item)} style={styles.removePantry}>
                 <Ionicons name="trash-outline" size={20} color={Colors.muted} />
-              </Pressable>
+              </Pressable> : null}
             </View>
           ))}
         </View>
       </View></TourTarget>
       ) : null}
-      {mode === "list" ? grouped.map((group) => {
+      {mode !== "pantry" ? <>
+        <View style={[styles.itemControls, { alignItems: "center" }]}>
+          <View style={{ flex: 1 }}><SegmentedControl<GroceryView> accessibilityLabel="Group groceries by" value={view}
+            options={[{ label: "Category", value: "category" }, { label: "Store", value: "store" }, { label: "Recipe", value: "recipe" }]}
+            onChange={value => { setView(value); organize.mutate({ view: value }); }} /></View>
+          <Button label="" icon="options-outline" accessibilityLabel="Stores by category" onPress={() => setSettings(!settings)} />
+        </View>
+        {settings ? <View style={styles.panel}>
+          <Text style={styles.sectionTitle}>Stores by category</Text>
+          {categories.map(({ value, label }) => <ChoiceField key={value} label={label} disabled={organize.isPending}
+            options={[{ value: "", label: "Default (" + (data?.retailer_display_name ?? "Walmart") + ")" }, ...retailers]}
+            value={data?.stores?.[value] ?? ""} onChange={store => {
+              const stores = { ...data?.stores };
+              if (store) stores[value] = store; else delete stores[value];
+              organize.mutate({ stores });
+            }} />)}
+          <Button label="Done" icon="checkmark" disabled={organize.isPending} onPress={() => setSettings(false)} />
+        </View> : null}
+      </> : null}
+      {mode !== "pantry" ? grouped.map((group) => {
         const key = group.recipe_id ?? "additional";
         const collapsed = collapsedGroups.has(key);
         return (
@@ -267,40 +318,46 @@ function GroceryContent() {
             return (
             <View key={item.id} style={[styles.item, isExpanded ? styles.itemExpanded : null]}>
               <View style={styles.itemTop}>
-              <Pressable accessibilityRole="checkbox" accessibilityLabel={item.display_name} aria-checked={item.is_checked} accessibilityState={{ checked: item.is_checked }} onPress={() => toggleItem(item)} style={styles.checkboxTarget}>
+              <Pressable disabled={!canEdit} accessibilityRole="checkbox" accessibilityLabel={item.display_name} aria-checked={item.is_checked} accessibilityState={{ checked: item.is_checked }} onPress={() => toggleItem(item)} style={styles.checkboxTarget}>
                 <View style={[styles.checkbox, item.is_checked && styles.checkboxChecked]}>{item.is_checked ? <Ionicons name="checkmark" size={19} color="#fff" /> : null}</View>
               </Pressable>
               <View style={styles.itemBody}>
-                <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${item.display_name}`} onPress={() => setExpandedItemId(isExpanded ? null : item.id)} style={styles.itemSummary}>
-                  <Text style={[styles.name, item.is_checked && styles.checked]}>{item.display_name}</Text>
-                  <Text style={styles.meta}>{item.recipe_quantity !== undefined ? `Recipe: ${formatQuantity({ ...item, quantity: item.recipe_quantity }, weightUnit)}` : formatQuantity(item, weightUnit)}</Text>
-                  {(item.recipe_count ?? 0) > 1 ? <Text style={styles.meta}>Buy total: {formatQuantity(item, weightUnit)}</Text> : null}
+                <Pressable accessibilityRole="button" accessibilityLabel={`${canEdit ? "Edit" : "View"} ${item.display_name}`} onPress={() => setExpandedItemId(isExpanded ? null : item.id)} style={styles.itemSummary}>
+                  <View style={compact ? styles.stackedProduct : styles.productLine}>
+                    <Text style={[styles.name, !compact && { flex: 1 }, item.is_checked && styles.checked]}>{item.display_name}</Text>
+                    {item.quantity != null ? <Text style={[styles.amount, !compact && { maxWidth: "48%" }]}>{formatQuantity(item, weightUnit)}</Text> : null}
+                  </View>
+                  {item.recipe_quantity !== undefined ? <Text style={styles.meta}>Recipe: {formatQuantity({ ...item, quantity: item.recipe_quantity }, weightUnit)}</Text> : null}
                   {item.notes ? <Text style={styles.meta}>{item.notes}</Text> : null}
                 </Pressable>
+                  {retailerUrl(item) ? (
+                  <Pressable accessibilityRole="link" accessibilityLabel={`Search ${item.retailer_display_name ?? "Walmart"} for ${item.display_name}`}
+                    onPress={() => { void Linking.openURL(retailerUrl(item)!).catch(() => setStatus("Couldn't open the store.")); }}
+                    style={styles.storeLink}>
+                    <Ionicons name="search" size={16} color={Colors.accent} />
+                    <Text style={{ color: Colors.accent, fontWeight: "700" }}>{item.retailer_display_name ?? "Walmart"}</Text>
+                    <Ionicons name="open-outline" size={14} color={Colors.accent} />
+                  </Pressable>
+                  ) : null}
               </View>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Put ${item.display_name} in pantry`} accessibilityState={{ disabled: !pantryReady }} disabled={!pantryReady} style={[styles.pantryAction, !pantryReady && { opacity: 0.45 }]} onPress={() => {
+              {canEdit ? <Pressable accessibilityRole="button" accessibilityLabel={`Put ${item.display_name} in pantry`} accessibilityState={{ disabled: !pantryReady }} disabled={!pantryReady} style={[styles.pantryAction, !pantryReady && { opacity: 0.45 }]} onPress={() => {
                 const stored = (pantry as PantryItem[] | undefined)?.find(row => row.normalized_name === item.normalized_name);
                 setPantrySelection({ itemId: item.id, name: item.display_name, normalizedName: item.normalized_name ?? item.display_name, category: item.category, requiredQuantity: item.required_quantity !== undefined ? item.required_quantity : item.quantity, unit: item.unit, stockQuantity: stored?.quantity, stockUnit: stored?.unit });
               }}>
                 <Ionicons name="file-tray-outline" color={Colors.basil} size={20} />
                 <Text style={styles.pantryActionText}>In Pantry</Text>
-              </Pressable>
+              </Pressable> : null}
               </View>
                 {isExpanded ? (
                   <>
-                  <Text style={styles.meta}>Buy total: {formatQuantity(item, weightUnit)}</Text>
+                  <ChoiceField label="Category" options={[...categories, { label: "Reset to original", value: "" }]} value={item.category} disabled={organize.isPending}
+                    onChange={category => organize.mutate({ item: item.normalized_name ?? item.display_name, category: category || null })} />
+                  {canEdit ? <><Text style={styles.meta}>Buy total: {formatQuantity(item, weightUnit)}</Text>
                   <View style={styles.itemControls}>
                   <Button label="" icon="remove" accessibilityLabel={`Decrease ${item.display_name} quantity`} disabled={patchItem.isPending || item.quantity === 0} onPress={() => updateItem(item, { quantity: Math.max(0, (item.quantity ?? 1) - quantityStep(item.unit, weightUnit)) })} />
                   <Button label="" icon="add" accessibilityLabel={`Increase ${item.display_name} quantity`} disabled={patchItem.isPending} onPress={() => updateItem(item, { quantity: (item.quantity ?? 0) + quantityStep(item.unit, weightUnit) })} />
-                  {retailerUrl(item) ? (
-                    <Button
-                      label={item.retailer_display_name ?? data?.retailer_display_name ?? "Walmart"}
-                      icon="search"
-                      onPress={() => Linking.openURL(retailerUrl(item)!)}
-                    />
-                  ) : null}
                   <Button label="Delete" icon="trash" variant="danger" onPress={() => deleteItem.mutate(item)} />
-                  </View>
+                  </View></> : null}
                   </>
                 ) : null}
             </View>
@@ -311,7 +368,7 @@ function GroceryContent() {
       {mode === "list" && data && !data.items?.length ? (
         <View style={styles.emptyPanel}>
           <Text style={styles.emptyTitle}>No grocery items yet</Text>
-          <Text style={styles.empty}>Choose meals or add a household item, then regenerate the list.</Text>
+          <Text style={styles.empty}>{canEdit ? "Plan a meal or add an item." : "No items on the group list."}</Text>
           </View>
       ) : null}
       {pantrySelection ? <PantryCoverageEditor householdId={space.groupId} selection={pantrySelection} onClose={() => setPantrySelection(null)} onSaved={coverage => {
@@ -339,6 +396,7 @@ function retailerUrl(item: GroceryItem) {
 }
 
 const createStyles = (Colors: ThemeColors) => StyleSheet.create({
+  storeLink: { flexDirection: "row", alignItems: "center", gap: 5, minHeight: 44, alignSelf: "flex-start" },
   header: { flexDirection: "row", gap: 8, justifyContent: "space-between", alignItems: "center" },
   title: { fontSize: 28, fontWeight: "900", color: Colors.ink },
   subtitle: { color: Colors.muted },
@@ -365,7 +423,10 @@ const createStyles = (Colors: ThemeColors) => StyleSheet.create({
   itemTop: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   pantryAction: { minHeight: 44, width: 68, alignItems: "center", justifyContent: "center", gap: 3 },
   pantryActionText: { fontSize: 12, fontWeight: "800", color: Colors.basil },
-  itemExpanded: { borderColor: "#f0b6b2" },
+  itemExpanded: { borderColor: Colors.basil },
+  stackedProduct: { alignItems: "flex-start", gap: 4 },
+  productLine: { flexDirection: "row", alignItems: "center", gap: 6 },
+  amount: { color: Colors.accentStrong, fontWeight: "800", backgroundColor: Colors.accentSoft, borderRadius: 6, paddingVertical: 4, paddingHorizontal: 7, maxWidth: "100%" },
   checkboxTarget: { width: 44, minHeight: 44, flexShrink: 0, alignItems: "center", justifyContent: "center" },
   checkbox: { width: 26, height: 26, borderRadius: 6, borderWidth: 2, borderColor: Colors.border, alignItems: "center", justifyContent: "center" },
   checkboxChecked: { backgroundColor: Colors.basil, borderColor: Colors.basil },

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -26,24 +26,35 @@ from app.models.entities import (
     WeeklyPlanSlot,
 )
 from app.services import planning
+from app.services.group_permissions import can_plan, can_share, grocery_access, lock_membership
 
 
-def authorize(db: Session, user: User, household_id: str, *, owner: bool = False) -> Household:
+def authorize(
+    db: Session,
+    user: User,
+    household_id: str,
+    *,
+    owner: bool = False,
+    workouts: bool = False,
+    sharing: bool = False,
+    groceries: Literal["view", "edit"] | None = None,
+) -> Household:
     # Lock the space before reading the role: transfers and membership changes use this lock too.
     db.execute(select(User.id).where(User.id == user.id).with_for_update()).one()
-    group = db.scalar(select(Household).where(Household.id == household_id).with_for_update())
-    member = db.scalar(
-        select(HouseholdMember)
-        .where(
-            HouseholdMember.household_id == household_id,
-            HouseholdMember.user_id == user.id,
-        )
-        .execution_options(populate_existing=True)
-    )
-    if not group or group.is_personal or not member:
+    group, member = lock_membership(db, user, household_id)
+    if group.is_personal or group.sharing_scope not in (
+        "both",
+        "workouts" if workouts else "nutrition",
+    ):
         raise HTTPException(404, "Group not found")
-    if owner and member.role != "owner":
-        raise HTTPException(403, "Only the group owner can change the shared plan.")
+    if owner and not can_plan(group, member.role, workouts=workouts):
+        raise HTTPException(403, "You don't have permission to change the shared plan.")
+    if sharing and not can_share(group, member.role, workouts=workouts):
+        raise HTTPException(403, "Sharing is turned off for members.")
+    if groceries:
+        access = grocery_access(group, member.role)
+        if access == "none" or (groceries == "edit" and access != "edit"):
+            raise HTTPException(403, "You don't have permission to access or edit these groceries.")
     return group
 
 
@@ -104,10 +115,11 @@ def current_plan(
     owner: bool = False,
     week_start: date | None = None,
     create_future: bool = True,
+    groceries: Literal["view", "edit"] | None = None,
 ) -> WeeklyPlan:
     from app.services.recipes import regenerate_grocery_list
 
-    group = authorize(db, user, household_id, owner=owner)
+    group = authorize(db, user, household_id, owner=owner, groceries=groceries)
     config = settings(group)
     today = planning.now_utc().astimezone(ZoneInfo(config["time_zone"])).date()
     week = today - timedelta(days=today.weekday())
@@ -335,7 +347,7 @@ def record_swipe(
                 HouseholdMember.household_id == group.id, HouseholdMember.user_id == user.id
             )
         )
-        if member and member.role == "owner":
+        if member and can_plan(group, member.role):
             event.planned_slot_id = add_slot(db, plan, recipe_id).id
             regenerate_grocery_list(db, user, plan, preserve_edits=True, commit=False)
         else:

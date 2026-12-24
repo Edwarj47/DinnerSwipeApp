@@ -107,7 +107,10 @@ def week_start_for(user: User, now: datetime | None = None) -> date:
 
 
 def week_bounds(user: User, week: date) -> tuple[datetime, datetime]:
-    zone = ZoneInfo(planning_settings(user)["time_zone"])
+    return local_week_bounds(week, ZoneInfo(planning_settings(user)["time_zone"]))
+
+
+def local_week_bounds(week: date, zone: ZoneInfo) -> tuple[datetime, datetime]:
     # Convert both local midnights separately: DST weeks are not always 168 hours.
     start = datetime.combine(week, time.min, zone).astimezone(UTC).replace(tzinfo=None)
     end = (

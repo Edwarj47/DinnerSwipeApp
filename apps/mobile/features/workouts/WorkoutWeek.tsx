@@ -4,7 +4,7 @@ import { Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Button } from "@/components/Button";
 import { Screen } from "@/components/Screen";
-import { useSpace } from "@/features/groups/useSpace";
+import { useWorkoutSpace } from "@/features/groups/useSpace";
 import { DaySelection } from "@/features/planner/DaySelection";
 import { monday, shiftDate, WeekNavigator } from "@/features/planner/WeekNavigator";
 import { todayISO } from "@/features/premium/macroDates";
@@ -15,10 +15,10 @@ import { useWorkoutOwner } from "./WorkoutRuntime";
 import { WorkoutPlan, WorkoutProposal, WorkoutTemplate } from "./types";
 import { WorkoutHeader, WorkoutQueryState, WorkoutQueueNotice, WorkoutSpaceSelector, useStyles } from "./ui";
 
-export function WorkoutWeek() { const space = useSpace(), owner = useWorkoutOwner(); return <WeekContent key={`${owner}:${space.key}`} />; }
+export function WorkoutWeek() { const space = useWorkoutSpace(), owner = useWorkoutOwner(); return <WeekContent key={`${owner}:${space.key}`} />; }
 function WeekContent() {
   const styles = useStyles();
-  const owner = useWorkoutOwner(), space = useSpace(), client = useQueryClient(), router = useRouter();
+  const owner = useWorkoutOwner(), space = useWorkoutSpace(), client = useQueryClient(), router = useRouter();
   const [selected, setSelected] = useState<string | null>(null), [detail, setDetail] = useState<WorkoutTemplate | null>(null), [performance, setPerformance] = useState<WorkoutTemplate | null>(null);
   const [performanceSlot, setPerformanceSlot] = useState<string | undefined>();
   const current = useQuery<WorkoutPlan>({ queryKey: workoutKey(owner, "plan", space.key), queryFn: () => getWorkoutPlan(space.groupId), enabled: selected === null && Boolean(owner) && !space.isLoading && !space.isError, retry: false });

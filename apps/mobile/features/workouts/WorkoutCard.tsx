@@ -36,7 +36,7 @@ export const WorkoutCard = forwardRef<WorkoutCardHandle, { template: WorkoutTemp
   return <GestureDetector gesture={gesture}><Animated.View style={[local.card, animated]}>
     <Pressable accessibilityRole="button" accessibilityLabel={`Open ${template.title}`} disabled={busy || leaving} onPress={onOpen}>
       <WorkoutPhoto template={template} height={height <= 760 ? 180 : 240} />
-      <View style={styles.body}><Text style={styles.heading}>{template.title}</Text><Text style={styles.eyebrow}>{categoryLabel(template.category)} / {template.exercises.length} exercises</Text>
+      <View style={styles.body}><Text style={styles.heading}>{template.title}</Text><Text style={styles.eyebrow}>{template.activity_type ?? categoryLabel(template.category)} / {template.exercises.length} steps</Text>
         {template.description ? <Text numberOfLines={2} style={styles.muted}>{template.description}</Text> : null}
         <Text numberOfLines={3} style={styles.muted}>{template.exercises.map(item => item.name).join(", ")}</Text>
       </View>

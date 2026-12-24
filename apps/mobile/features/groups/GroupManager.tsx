@@ -5,6 +5,7 @@ import qrcode from "qrcode-generator";
 import { useMemo, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { SegmentedControl } from "@/components/SegmentedControl";
 import { Button } from "@/components/Button";
 import { KeyboardFormView } from "@/components/KeyboardFormView";
 import { useTransientMessage } from "@/components/useTransientMessage";
@@ -16,7 +17,10 @@ import { applyGroupChange } from "./groupAccess";
 import { GroupJoinForm } from "./GroupJoinForm";
 import { SpaceSelector } from "./SpaceSelector";
 
-export function GroupManager({ current }: { current?: Household }) {
+export function GroupManager({ current, workouts = false }: { current?: Household; workouts?: boolean }) {
+  const [both, setBoth] = useState(false);
+  const scope = workouts ? "workouts" : "nutrition";
+  const scopeLabel = workouts ? "Workouts" : "Nutrition";
   const client = useQueryClient();
   const [action, setAction] = useState<"create" | "join" | "invite" | "leave" | null>(null);
   const [name, setName] = useState("");
@@ -26,14 +30,14 @@ export function GroupManager({ current }: { current?: Household }) {
   const groupList: Household[] = groups.data ?? [];
   const subscription = useQuery({ queryKey: ["subscription-status"], queryFn: () => apiFetch<PremiumStatus>("/api/v1/subscription/status") });
   const full = !subscription.data?.premium_active && groupList.filter(group => !group.is_personal).length >= 1;
-  const switchGroup = useMutation({ mutationFn: (id: string) => apiFetch<Household>(`/api/v1/households/${id}/switch`, { method: "POST" }), onSuccess: group => applyGroupChange(client, group) });
+  const switchGroup = useMutation({ mutationFn: (id: string) => apiFetch<Household>(`/api/v1/households/${id}/${workouts ? "workouts" : "switch"}`, { method: "POST" }), onSuccess: group => applyGroupChange(client, group, workouts) });
   const create = useMutation({
-    mutationFn: () => apiFetch<Household>("/api/v1/households", { method: "POST", body: JSON.stringify({ name: name.trim() }) }),
-    onSuccess: async group => { await applyGroupChange(client, group); setName(""); setAction("invite"); }
+    mutationFn: () => apiFetch<Household>("/api/v1/households", { method: "POST", body: JSON.stringify({ name: name.trim(), sharing_scope: both ? "both" : scope, select_for_workouts: workouts }) }),
+    onSuccess: async group => { await applyGroupChange(client, group, workouts); setName(""); setBoth(false); setAction("invite"); }
   });
   const rotate = useMutation({
     mutationFn: () => apiFetch<Household>(`/api/v1/households/${current?.id}/rotate-invite`, { method: "POST" }),
-    onSuccess: async group => { await applyGroupChange(client, group); setConfirmReset(false); setStatus("New invitation ready. Previous links and codes no longer work."); }
+    onSuccess: async group => { await applyGroupChange(client, group, workouts); setConfirmReset(false); setStatus("New invitation ready. Previous links and codes no longer work."); }
   });
   const leave = useMutation({
     mutationFn: () => apiFetch<Household>(`/api/v1/households/${current?.id}/leave`, { method: "POST" }),
@@ -59,12 +63,12 @@ export function GroupManager({ current }: { current?: Household }) {
   }
   return <View style={styles.section}>
     <View style={styles.heading}><Text style={styles.title}>Your groups</Text><Text style={styles.meta}>{subscription.data?.premium_active ? "Premium" : "Basic"}</Text></View>
-    <SpaceSelector label="Default group" purpose="default" />
+    {!workouts ? <SpaceSelector label="Default group" purpose="default" /> : null}
     {groups.isLoading ? <Text style={styles.meta}>Loading groups...</Text> : null}
     {groups.isError ? <Button label="Retry groups" icon="refresh" onPress={() => { void groups.refetch(); }} /> : null}
-    {groupList.map(group => <Pressable key={group.id} accessibilityRole="button" accessibilityLabel={`Switch to ${group.is_personal ? "Personal" : group.name}`} accessibilityState={{ selected: current?.id === group.id, disabled: busy }} disabled={busy || current?.id === group.id} onPress={() => switchGroup.mutate(group.id)} style={[styles.space, current?.id === group.id && styles.active]}>
+    {groupList.filter(group => !group.sharing_scope || group.sharing_scope === "both" || group.sharing_scope === scope).map(group => <Pressable key={group.id} accessibilityRole="button" accessibilityLabel={`Switch to ${group.is_personal ? "Personal" : group.name}`} accessibilityState={{ selected: current?.id === group.id, disabled: busy }} disabled={busy || current?.id === group.id} onPress={() => switchGroup.mutate(group.id)} style={[styles.space, current?.id === group.id && styles.active]}>
       <Ionicons name={group.is_personal ? "person-outline" : "people-outline"} size={22} color={Colors.ink} />
-      <View style={styles.copy}><Text style={styles.name}>{group.is_personal ? "Personal" : group.name}</Text><Text style={styles.meta}>{group.is_personal ? "Private" : `${group.members.length} members - ${group.current_user_role}`}</Text></View>
+      <View style={styles.copy}><Text style={styles.name}>{group.is_personal ? "Personal" : group.name}</Text><Text style={styles.meta}>{group.is_personal ? "Private" : `${group.members.length} members / ${group.sharing_scope === "both" || !group.sharing_scope ? "Both" : scopeLabel} / ${group.current_user_role}`}</Text></View>
       {current?.id === group.id ? <Ionicons name="checkmark-circle" color={Colors.basil} size={22} /> : <Ionicons name="chevron-forward" color={Colors.muted} size={20} />}
     </Pressable>)}
     <View style={styles.actions}>
@@ -82,12 +86,13 @@ export function GroupManager({ current }: { current?: Household }) {
           <Button label="View Premium" icon="star-outline" onPress={() => { close(); openSettings({ section: "account", focus: "subscription" }); }} />
         </> : null}
         {action === "create" && !full ? <>
+          <SegmentedControl accessibilityLabel="Sharing" options={[{ value: "one", label: scopeLabel + " only" }, { value: "both", label: "Both" }]} value={both ? "both" : "one"} disabled={busy} onChange={value => setBoth(value === "both")} />
           <TextInput accessibilityLabel="Group name" placeholder="Group name" maxLength={120} value={name} onChangeText={setName} editable={!busy} style={styles.input} />
           <Button label={create.isPending ? "Creating..." : "Create group"} icon="add" variant="primary" disabled={!name.trim() || busy} onPress={() => create.mutate()} />
         </> : null}
-        {action === "join" ? <GroupJoinForm onJoined={close} /> : null}
+        {action === "join" ? <GroupJoinForm workouts={workouts} onJoined={close} /> : null}
         {action === "leave" ? <>
-          <Text style={styles.meta}>Your own recipes and meal plan stay with you. Recipes already shared remain in the group. Owners must transfer ownership before leaving if other members remain.</Text>
+          <Text style={styles.meta}>{workouts ? "Your performance logs stay private. Shared templates remain in the group." : "Your own recipes and meal plan stay with you. Recipes already shared remain in the group."} Owners must transfer ownership before leaving if other members remain.</Text>
           <Button label="Confirm leave" icon="exit-outline" disabled={busy} onPress={() => leave.mutate()} />
           {leave.error ? <Text accessibilityRole="alert" style={styles.error}>{leave.error.message}</Text> : null}
         </> : null}

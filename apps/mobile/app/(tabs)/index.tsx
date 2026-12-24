@@ -19,6 +19,7 @@ import { discoverCategories, matchesDiscoverCategories } from "@/features/discov
 import { WorkoutDiscover } from "@/features/workouts/WorkoutDiscover";
 import { useIsWorkoutMode } from "@/features/workouts/WorkoutRuntime";
 import { usePlannerStore } from "@/stores/plannerStore";
+import { TagFilter } from "@/features/discover/TagFilter";
 import { shuffleRecipes } from "@/features/discover/deck";
 import { useCurrentWeek } from "@/features/planner/useCurrentWeek";
 import { useSpace } from "@/features/groups/useSpace";
@@ -38,7 +39,7 @@ function DiscoverContent() {
   const styles = useThemedStyles(createStyles);
   const Colors = useThemeColors();
   const space = useSpace();
-  const { height, fontScale } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const [viewportHeight, setViewportHeight] = useState(height - 64);
   const [selectorHeight, setSelectorHeight] = useState(76);
   const [cardBodyHeight, setCardBodyHeight] = useState(200);
@@ -52,6 +53,8 @@ function DiscoverContent() {
   const queryClient = useQueryClient();
   const cardRef = useRef<MealCardHandle>(null);
   const { sessionId, addSwipe, history, shuffleVersion, restartDiscover, removeChoice } = usePlannerStore();
+  const [tags, setTags] = useState<string[]>([]);
+  const [encore, setEncore] = useState<{ session: string; order: string[]; previous: Set<string | undefined> } | null>(null);
   const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
   const [status, setStatus] = useTransientMessage();
   const profile = useQuery({ queryKey: ["profile"], queryFn: () => apiFetch<UserProfile>("/api/v1/profile") });
@@ -114,10 +117,21 @@ function DiscoverContent() {
     },
     onError: (error) => setStatus(error instanceof Error ? error.message : "Unable to undo the planned dinner.")
   });
-  const recipes = useMemo(() => shuffleRecipes<Recipe>((data?.recipes ?? []).filter((recipe: Recipe) => matchesDiscoverCategories(recipe.meal_type, categories)), `${sessionId}-${shuffleVersion}`), [data, sessionId, shuffleVersion, categories]);
+  const options = useMemo(() => [...new Set((data?.recipes ?? []).flatMap(recipe => recipe.is_hidden ? [] : recipe.tags ?? []))].sort(), [data]);
+  const recipes = useMemo(() => shuffleRecipes<Recipe>((data?.recipes ?? []).filter(recipe =>
+    matchesDiscoverCategories(recipe.meal_type, categories) && (!tags.length || recipe.tags?.some(tag => tags.includes(tag)))
+  ), `${sessionId}-${shuffleVersion}`), [data, sessionId, shuffleVersion, categories, tags]);
   const plannedIds = new Set(plan.data?.slots.flatMap((slot: WeeklyPlan["slots"][number]) => slot.recipe_id ? [slot.recipe_id] : []) ?? []);
-  const seenIds = new Set(history.map(item => item.recipe.id));
-  const current = recipes.find(recipe => !recipe.is_hidden && !plannedIds.has(recipe.id) && !seenIds.has(recipe.id));
+  const round = encore?.session === sessionId ? encore : null;
+  const seenIds = new Set(history.filter(item => !round?.previous.has(item.requestId)).map(item => item.recipe.id));
+  const excluded = new Set(history.filter(item => item.action === "add" || item.action === "hide").map(item => item.recipe.id));
+  const eligible = recipes.filter(recipe => !recipe.is_hidden && !plannedIds.has(recipe.id) && !excluded.has(recipe.id));
+  const favorites = eligible.filter(recipe => recipe.second_chance ?? recipe.is_favorite)
+    .sort((a, b) => (b.weekly_group_likes ?? 0) - (a.weekly_group_likes ?? 0));
+  const byId = new Map(favorites.map(recipe => [recipe.id, recipe]));
+  const current = round
+    ? byId.get(round.order.find(id => byId.has(id) && !seenIds.has(id)) ?? "")
+    : eligible.find(recipe => !seenIds.has(recipe.id));
   const plannedCount = plan.data?.slots.filter((slot: WeeklyPlan["slots"][number]) => slot.slot_type === "meal" && slot.recipe_id).length ?? 0;
   const progressText = isReplacingSlot ? `Replacing ${replaceName}` : `${plannedCount} ${plannedCount === 1 ? "meal" : "meals"} planned`;
   const lastAction = history[history.length - 1];
@@ -125,10 +139,8 @@ function DiscoverContent() {
   const owner = space.group?.owner ?? space.group?.members?.find(member => member.role === "owner");
   const ownerName = owner && "name" in owner ? owner.name : null;
 
-  const headline = useMemo(
-    () => (isReplacingSlot ? "Pick replacement" : "Find meals"),
-    [isReplacingSlot]
-  );
+  const headline = isReplacingSlot ? "Pick replacement" : round ? "Encore" : "Find meals";
+  const filterText = tags.length ? tags.join(", ") : progressText;
 
   useEffect(() => {
     setStatus("");
@@ -160,10 +172,11 @@ function DiscoverContent() {
         <View style={styles.brand}>
           <BrandLogo size={46} experienceSelector />
           <View style={styles.brandText}>
-            <Text style={styles.eyebrow}>{progressText}</Text>
-            <Text style={styles.title}>{headline}</Text>
+            <Text style={styles.eyebrow} numberOfLines={1}>{filterText}</Text>
+            <Text style={[styles.title, width < 375 && styles.smallTitle]}>{headline}</Text>
           </View>
         </View>
+        {options.length || tags.length ? <TagFilter options={options} value={tags} onChange={next => { setTags(next); setEncore(null); }} /> : null}
         {!isReplacingSlot ? (
           <Button
             label=""
@@ -196,8 +209,9 @@ function DiscoverContent() {
           <Text style={styles.emptyCopy}>Check your connection and try again.</Text>
           <Button label={isFetching || plan.isFetching ? "Trying again..." : "Try again"} icon="refresh" disabled={isFetching || plan.isFetching} onPress={() => { if (space.isError) { void space.refetch(); } else { void refetch(); void plan.refetch(); } }} />
         </View>
-      ) : !categories.length || (recipes.length === 0 && (categories.length < 8 || (space.groupId && (data?.enabledCount ?? 0) > 0))) ? (
+      ) : !categories.length || (recipes.length === 0 && (tags.length > 0 || categories.length < 8 || (space.groupId && (data?.enabledCount ?? 0) > 0))) ? (
         <View style={styles.empty}><Text style={styles.done}>{categories.length ? "No meals match your filters" : "No categories selected"}</Text>
+          {tags.length ? <Button label="Clear tags" icon="close" onPress={() => { setTags([]); setEncore(null); }} /> : null}
           <Button label="Discover filters" icon="options-outline" onPress={() => openSettings({ section: "discover" })} /></View>
       ) : recipes.length === 0 && space.groupId ? (
         <View style={styles.empty}>
@@ -223,9 +237,14 @@ function DiscoverContent() {
         <MealCard key={current.id} ref={cardRef} recipe={current} onAction={act} onOpen={() => setSelectedRecipe(current)} compact={Boolean(tour) || accessibleLayout} availableHeight={cardHeight} onBodyLayout={setCardBodyHeight} proposing={Boolean(space.groupId && !space.canManage)} />
       ) : (
         <View style={styles.empty}>
-          <Text style={styles.done}>You're caught up</Text>
-          <Text style={styles.emptyCopy}>You've seen every recipe in this session.</Text>
-          <Button label="Shuffle again" icon="shuffle" onPress={restartDiscover} />
+          <Text style={styles.done}>{round ? "That's a wrap!" : favorites.length ? "Hungry for an encore?" : "You're caught up"}</Text>
+          {!round && favorites.length ? <>
+            <Text style={styles.emptyCopy}>{space.groupId ? "Past favorites and this week's group picks." : "Past favorites that aren't on this week's menu."}</Text>
+            <Button label="Bring back favorites" icon="heart-outline" variant="primary" disabled={swipe.isPending}
+              onPress={() => setEncore({ session: sessionId, order: favorites.map(recipe => recipe.id), previous: new Set(history.map(item => item.requestId)) })} />
+          </> : <Text style={styles.emptyCopy}>You've seen every recipe in this session.</Text>}
+          <Button label="Shuffle again" icon="shuffle" onPress={() => { setEncore(null); restartDiscover(); }} />
+          {tags.length ? <Button label="Clear tags" icon="close" onPress={() => { setTags([]); setEncore(null); }} /> : null}
           {!space.groupId ? <Button label="Add a recipe" icon="add" onPress={() => router.push("/recipes?mode=add")} /> : null}
         </View>
       )}
@@ -248,6 +267,7 @@ const createStyles = (Colors: ThemeColors) => StyleSheet.create({
   brandText: { flex: 1, minWidth: 0 },
   eyebrow: { color: Colors.basil, fontWeight: "800", textTransform: "uppercase", fontSize: 12 },
   title: { color: Colors.ink, fontSize: 28, fontWeight: "900" },
+  smallTitle: { fontSize: 20 },
   status: { color: Colors.basil, fontWeight: "800", marginBottom: 8 },
   empty: { flexGrow: 1, flexShrink: 0, minHeight: 260, paddingVertical: 20, alignItems: "center", justifyContent: "center", gap: 14 },
   emptyCard: { width: "100%", maxWidth: 440, alignItems: "center", gap: 14, padding: 20, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface, borderRadius: 8 },

@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.entities import GroceryListItem, PantryItem, Recipe, WeeklyPlan, WeeklyPlanSlot
+from app.services.parsing import item_parts, normalize_name
 
 
 def unit_key(value: str | None) -> str:
@@ -42,15 +43,30 @@ def unit_key(value: str | None) -> str:
         "ounce": "oz",
         "ounces": "oz",
         "lb": "lb",
+        "lbs": "lb",
         "pound": "lb",
         "pounds": "lb",
     }
     return aliases.get(unit, unit)
 
 
-def grocery_requirements(
-    db: Session, plan: WeeklyPlan
-) -> dict[tuple[str, str | None], dict[str, Any]]:
+def shopping_parts(
+    original: str, name: str, quantity: float | None, unit: str | None
+) -> tuple[str, float | None, str | None]:
+    # Older imports sometimes stored a leading food word as the unit, or the whole line as the name.
+    product, amount, measure = item_parts(original)
+    if name == normalize_name(original) and amount is not None:
+        return (
+            normalize_name(product) or name,
+            quantity if quantity is not None else amount,
+            unit or measure,
+        )
+    if unit and not measure and normalize_name(product) == normalize_name(f"{unit} {name}"):
+        return normalize_name(product), quantity, None
+    return name, quantity, unit
+
+
+def grocery_requirements(db: Session, plan: WeeklyPlan) -> dict[tuple[str, str], dict[str, Any]]:
     slots = db.scalars(
         select(WeeklyPlanSlot).where(
             WeeklyPlanSlot.weekly_plan_id == plan.id, WeeklyPlanSlot.slot_type == "meal"
@@ -64,29 +80,35 @@ def grocery_requirements(
             .options(selectinload(Recipe.ingredients))
         ).all()
     }
-    aggregate: dict[tuple[str, str | None], dict[str, Any]] = {}
+    aggregate: dict[tuple[str, str], dict[str, Any]] = {}
     for slot in slots:
         recipe = recipes.get(slot.recipe_id or "")
         if not recipe:
             continue
         scale = slot.servings / recipe.servings if recipe.servings else 1
         for ingredient in recipe.ingredients:
-            key = (ingredient.normalized_name, ingredient.unit)
+            name, quantity, unit = shopping_parts(
+                ingredient.original_text,
+                ingredient.normalized_name,
+                ingredient.quantity,
+                ingredient.unit,
+            )
+            key = (name, unit_key(unit))
             bucket = aggregate.setdefault(
                 key,
                 {
-                    "display_name": ingredient.normalized_name.title(),
+                    "display_name": name.title(),
                     "quantity": 0.0,
-                    "unit": ingredient.unit,
+                    "unit": unit,
                     "notes": None,
                     "sources": [],
                 },
             )
-            if ingredient.quantity is None:
+            if quantity is None:
                 bucket["quantity"] = None
                 bucket["notes"] = "Quantity requires review"
             elif bucket["quantity"] is not None:
-                bucket["quantity"] += ingredient.quantity * scale
+                bucket["quantity"] += quantity * scale
             bucket["sources"].append(
                 [
                     recipe.id,
@@ -99,9 +121,7 @@ def grocery_requirements(
     return aggregate
 
 
-def requirement_fingerprint(
-    requirements: dict[tuple[str, str | None], dict[str, Any]], name: str
-) -> str:
+def requirement_fingerprint(requirements: dict[tuple[str, str], dict[str, Any]], name: str) -> str:
     sources = [
         [unit, sorted(bucket["sources"], key=lambda row: json.dumps(row))]
         for (ingredient, unit), bucket in requirements.items()
@@ -116,8 +136,8 @@ def pantry_adjusted_requirements(
     db: Session,
     user_id: str,
     plan: WeeklyPlan,
-    requirements: dict[tuple[str, str | None], dict[str, Any]],
-) -> dict[tuple[str, str | None], dict[str, Any]]:
+    requirements: dict[tuple[str, str], dict[str, Any]],
+) -> dict[tuple[str, str], dict[str, Any]]:
     pantry = {
         item.normalized_name: item
         for item in db.scalars(
@@ -163,7 +183,7 @@ def update_manual_pantry(
     user_id: str,
     plan: WeeklyPlan,
     grocery_id: str,
-    requirements: dict[tuple[str, str | None], dict[str, Any]],
+    requirements: dict[tuple[str, str], dict[str, Any]],
     only_name: str | None = None,
 ) -> None:
     pantry = {

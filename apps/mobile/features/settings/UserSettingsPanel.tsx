@@ -3,6 +3,7 @@ import { useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Platform, Pressable, Share, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
+import { retailers as GROCERY_RETAILER_OPTIONS } from "@/features/grocery/organization";
 import { Button } from "@/components/Button";
 import { AppVersion } from "@/components/AppVersion";
 import { useTransientMessage } from "@/components/useTransientMessage";
@@ -12,7 +13,6 @@ import { SubscriptionPanel } from "@/features/subscription/SubscriptionPanel";
 import { apiFetch, clearAuthTokens, getRefreshToken, getToken, setAuthTokens } from "@/services/api";
 import { BiometricSettings, BiometricTimeout, authenticateForUnlock, getBiometricSettings, setBiometricPreference, setBiometricTimeout } from "@/services/biometrics";
 import { saveProfilePreferences, shouldConfirmPlanReset } from "@/services/profilePreferences";
-import { openTutorial } from "@/services/tutorial";
 import { useAuthSession } from "@/services/session";
 import { PremiumStatus, UserProfile } from "@/services/types";
 import { MacroTargetSettings } from "@/features/premium/MacroTargetSettings";
@@ -34,12 +34,6 @@ type UserSection = "account" | "appearance" | "meals" | "macros" | "discover" | 
 type AccountAction = "overview" | "reset" | "data" | "delete";
 type GroceryRetailer = UserProfile["preferred_grocery_retailer"];
 
-const GROCERY_RETAILER_OPTIONS: { label: string; value: GroceryRetailer }[] = [
-  { label: "Walmart", value: "walmart" },
-  { label: "Publix", value: "publix" },
-  { label: "Kroger", value: "kroger" },
-  { label: "Instacart", value: "instacart" }
-];
 
 export function UserSettingsPanel({ initialSection, initialFocus, initialResetToken, onExit }: { initialSection?: UserSection; initialFocus?: "subscription" | "planning"; initialResetToken?: string; onExit?: () => void }) {
   const styles = useThemedStyles(createStyles);
@@ -259,7 +253,6 @@ export function UserSettingsPanel({ initialSection, initialFocus, initialResetTo
                 </Text>
                 {!authStatus.data.email_verified ? <VerificationEmailButton /> : null}
                 <View style={styles.actions}>
-                  <Button label="Replay tour" icon="play-circle" onPress={openTutorial} />
                 </View>
               </View>
             ) : (

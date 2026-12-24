@@ -126,6 +126,14 @@ def test_bulk_selection_is_atomic_scoped_and_repeatable(
         assert stored is not None
         assert stored.household_id == private_kitchen_id
     assert client.get(f"/api/v1/households/{group_id}/recipes", headers=guest).json()["total"] == 0
+    assert (
+        client.patch(
+            f"/api/v1/households/{group_id}/permissions",
+            headers=auth_headers,
+            json={"member_share_recipes": True},
+        ).status_code
+        == 200
+    )
     assert share(client, guest, group_id, {"recipe_ids": [recipes[0].id]}).status_code == 404
 
 
@@ -145,6 +153,14 @@ def test_basic_member_can_share_their_private_recipe_and_group_recipes_are_alrea
         "/api/v1/households/join", headers=guest, json={"invite_code": group["invite_code"]}
     )
     assert joined.status_code == 200
+    assert (
+        client.patch(
+            f"/api/v1/households/{group_id}/permissions",
+            headers=auth_headers,
+            json={"member_share_recipes": True},
+        ).status_code
+        == 200
+    )
     db_session.refresh(user.profile)
     group_recipe = create_recipe(db_session, RecipeCreate(name="Guest's group salad"), user)
     assert group_recipe.household_id == group_id

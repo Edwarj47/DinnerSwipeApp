@@ -105,6 +105,8 @@ def update_profile(
                 CURSOR_KEY,
                 PREPLANNED_KEY,
                 DEFAULT_GROUP_KEY,
+                "workout_group_id",
+                "grocery_organization",
                 DISPLAY_NAME_KEY,
                 DISCOVER_KEY,
                 "experience_preferences",

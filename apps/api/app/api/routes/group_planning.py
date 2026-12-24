@@ -29,6 +29,7 @@ from app.schemas.common import (
     WeeklySlotUpdate,
 )
 from app.services import group_planning as service
+from app.services.discovery import add_second_chances
 from app.services.discovery import filter_query as discover_filter
 from app.services.groups import household_preference_terms, recipe_group_safety
 from app.services.recipes import regenerate_grocery_list, serialize_plan, serialize_recipe
@@ -76,7 +77,11 @@ def reminders(db: DbDep, current_user: BasicUser) -> list[dict[str, Any]]:
     groups = db.scalars(
         select(Household)
         .join(HouseholdMember)
-        .where(HouseholdMember.user_id == current_user.id, Household.is_personal.is_(False))
+        .where(
+            HouseholdMember.user_id == current_user.id,
+            Household.is_personal.is_(False),
+            Household.sharing_scope != "workouts",
+        )
     ).all()
     return [
         {
@@ -165,6 +170,8 @@ def library(
                 **safety,
             }
         )
+    if discover:
+        add_second_chances(db, current_user, [item["recipe"] for item in items], group)
     return {
         "items": items,
         "total": total,
@@ -501,9 +508,15 @@ def save_settings(
 
     group = service.authorize(db, current_user, household_id, owner=True)
     today = planning.now_utc().astimezone(ZoneInfo(payload.time_zone)).date()
-    group.planning_settings = payload.model_dump(exclude={"initialize_only"}) | {
-        planning.PREPLANNED_KEY: planning.preplanned_weeks(group.planning_settings or {}),
-        "cursor": (today - timedelta(days=(today.weekday() - payload.reset_day) % 7)).isoformat(),
-    }
+    group.planning_settings = (
+        (group.planning_settings or {})
+        | payload.model_dump(exclude={"initialize_only"})
+        | {
+            planning.PREPLANNED_KEY: planning.preplanned_weeks(group.planning_settings or {}),
+            "cursor": (
+                today - timedelta(days=(today.weekday() - payload.reset_day) % 7)
+            ).isoformat(),
+        }
+    )
     db.commit()
     return service.settings(group)

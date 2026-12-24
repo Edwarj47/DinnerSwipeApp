@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.entities import Recipe, WeeklyPlan, WeeklyPlanSlot
+from app.services.pantry import shopping_parts, unit_key
 
 
 def recipe_grocery_groups(
@@ -25,7 +26,7 @@ def recipe_grocery_groups(
         ).all()
     }
     shopping = {
-        (item["normalized_name"], item["unit"]): item
+        (item["normalized_name"], unit_key(item["unit"])): item
         for item in items
         if item["match_status"] != "manual"
     }
@@ -38,10 +39,16 @@ def recipe_grocery_groups(
     for recipe_id, portions in servings.items():
         recipe = recipes[recipe_id]
         scale = portions / recipe.servings if recipe.servings else 1
-        quantities: dict[tuple[str, str | None], float | None] = {}
+        quantities: dict[tuple[str, str], float | None] = {}
         for ingredient in recipe.ingredients:
-            key = (ingredient.normalized_name, ingredient.unit)
-            amount = ingredient.quantity * scale if ingredient.quantity is not None else None
+            name, quantity, unit = shopping_parts(
+                ingredient.original_text,
+                ingredient.normalized_name,
+                ingredient.quantity,
+                ingredient.unit,
+            )
+            key = (name, unit_key(unit))
+            amount = quantity * scale if quantity is not None else None
             if key not in quantities:
                 quantities[key] = amount
             else:

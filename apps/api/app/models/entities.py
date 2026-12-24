@@ -144,6 +144,7 @@ class Household(Base, TimestampMixin):
     __tablename__ = "households"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
+    sharing_scope: Mapped[str] = mapped_column(String(16), default="both", server_default="both")
     is_personal: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     invite_code: Mapped[str | None] = mapped_column(String(16), unique=True, nullable=True)
     allergen_filter_mode: Mapped[str] = mapped_column(String(16), default="warn", nullable=False)

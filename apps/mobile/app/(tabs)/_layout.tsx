@@ -5,7 +5,6 @@ import { useEffect } from "react";
 
 import { AdaptiveTabBar } from "@/components/AdaptiveTabBar";
 import { useThemeColors } from "@/components/theme";
-import { OnboardingGuide } from "@/features/onboarding/OnboardingGuide";
 import { useAppAccess, useAuthSession } from "@/services/session";
 import { apiFetch } from "@/services/api";
 import { PremiumStatus } from "@/services/types";
@@ -29,9 +28,7 @@ export default function TabLayout() {
   // Keep the root Stack mounted for public routes; defer protected screens and queries here.
   if (!canUseApp) return null;
   return (
-    <OnboardingGuide key={userId ?? email}>
-      <SettingsMenuProvider><WorkoutRuntime /><NavigationTabs /></SettingsMenuProvider>
-    </OnboardingGuide>
+    <SettingsMenuProvider key={userId ?? email}><WorkoutRuntime /><NavigationTabs /></SettingsMenuProvider>
   );
 }
 

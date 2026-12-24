@@ -28,6 +28,11 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
       let groupSelected = false, recipeFixture = false, customDifficulties = [];
       const groupWrites = [];
       const groceryWrites = [];
+      let workoutMode = false;
+      const routines = [];
+      const photo = origin + "/api/v1/media/objects/00000000-0000-4000-8000-000000000001";
+      const photoData = PNG.sync.write(new PNG({ width: 32, height: 32 }));
+      let shoppingView = "category";
       const team = { id: "meal-team", name: "Meal team", is_personal: false, current_user_role: "owner" };
       const recipe = { id: "qc-soup", name: "QC group soup", servings: 2, difficulty: "easy", meal_type: "dinner", source_type: "manual",
         ingredients: [], instructions: [], tags: [], photo_url: null, total_minutes: null, prep_minutes: null,
@@ -54,6 +59,31 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
             body: JSON.stringify(data),
           });
         if (req.method() !== "GET") {
+          if (p === "/api/v1/recipes/tags") {
+            assert.deepEqual(req.postDataJSON(), { action: "add", recipe_ids: [recipe.id], tags: ["weeknight"] });
+            recipe.tags = ["weeknight"];
+            return reply({ changed: 1 });
+          }
+          if (p === "/api/v1/recipes/swipes") {
+            assert.equal(req.postDataJSON().action, "skip");
+            return reply({ status: "ok" });
+          }
+          if (p === "/api/v1/recipes/photo-upload") {
+            assert.match(req.headers()["content-type"], /multipart\/form-data/);
+            return reply({ photo_reference: photo, photo_url: photo + "?token=fixture" });
+          }
+          if (p === "/api/v1/grocery-lists/preferences") {
+            shoppingView = req.postDataJSON().view;
+            return reply({ status: "updated" });
+          }
+          if (p === "/api/v1/workouts/templates" && req.method() === "POST") {
+            const workout = { ...req.postDataJSON(), owner_id: "smoke-user", id: "routine" };
+            assert.equal(workout.photo_url, photo);
+            workout.photo_reference = photo;
+            workout.photo_url = photo + "?token=refreshed";
+            routines.push(workout);
+            return reply(workout);
+          }
           if (p === "/api/v1/grocery-lists/current/items") {
             const data = req.postDataJSON();
             assert.deepEqual(data, { display_name: "Paper towels", quantity: 2, unit: "rolls", category: "household" });
@@ -106,6 +136,8 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
             email_verified: !verifyEmail,
             content_automation_enabled: false,
           });
+        if (url.href.startsWith(photo)) return route.fulfill({ contentType: "image/png", body: photoData });
+        if (p === "/api/v1/workouts/templates") return reply({ items: routines, total: routines.length });
         if (p === "/api/v1/workouts/status") return reply({ enabled: true });
         if (p === "/api/v1/workouts/planning-reminders") return reply({ personal: {
           mode: "manual", reset_day: 0, notify: false, time_zone: "UTC", time_zone_configured: true,
@@ -118,7 +150,7 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
             disliked_ingredients: [],
             notification_preferences: { recipe_difficulties: customDifficulties },
             appearance_preferences: { accent: "black" },
-            experience_preferences: { mode: "nutrition", weight_unit: "kg" },
+            experience_preferences: { mode: workoutMode ? "workouts" : "nutrition", weight_unit: "kg" },
             tutorial_completed_at: showWelcome ? null : "2026-11-17",
             tutorial_version_seen: showWelcome ? null : "2026-11-17",
           });
@@ -154,7 +186,12 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
         };
         if (p.endsWith("/households/current")) return reply(groupSelected ? team : group);
         if (p.endsWith("/households")) return reply([group, team]);
-        if (p === "/api/v1/grocery-lists/current") return reply({ items: [], recipe_groups: [], pantry_coverage_version: 1 });
+        if (p === "/api/v1/grocery-lists/current") return reply({ view: shoppingView, items: [
+          { id: "fruit", display_name: "Granny Smith apples", category: "produce", retailer_display_name: "ALDI", retailer_search_url: "https://www.aldi.us/store/aldi/search/granny%20smith%20apples", quantity: 3, unit: "lb", is_checked: false },
+          { id: "rice", display_name: "Brown rice", category: "grains", retailer_display_name: "Walmart", retailer_search_url: "https://www.walmart.com/search?q=brown+rice", quantity: 1.5, unit: "cups", is_checked: false }
+        ], recipe_groups: [], pantry_coverage_version: 1 });
+        if (recipeFixture && p === "/api/v1/households/meal-team/library")
+          return reply({ items: [{ recipe: { ...recipe, weekly_group_likes: 2, second_chance: true } }], total: 1, enabled_count: 1 });
         if (recipeFixture && p === "/api/v1/recipes" && url.searchParams.get("collection") === "library") return reply([recipe]);
         if (p.endsWith("/weekly-plans/current"))
           return reply({
@@ -255,6 +292,11 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
       await page.getByText("Choose a group", { exact: true }).waitFor({ state: "hidden" });
       recipeFixture = true;
       await page.goto(origin + "/recipes");
+      await page.getByRole("button", { name: "Tag recipes" }).click();
+      await page.getByRole("checkbox", { name: "Select QC group soup" }).click();
+      await page.getByRole("textbox", { name: "Recipe tags" }).fill("Weeknight");
+      await page.getByRole("button", { name: "Apply tags" }).click();
+      await page.getByText("weeknight", { exact: true }).waitFor();
       await page.getByRole("button", { name: "Open QC group soup", exact: true }).click();
       await page.getByRole("button", { name: "Plan for group", exact: true }).click();
       await page.getByText("Added to the group week.", { exact: true }).waitFor();
@@ -262,6 +304,16 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
       if (process.env.SMOKE_SCREENSHOTS)
         await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-group-recipe-plan.png` });
       await page.getByRole("button", { name: "Close recipe details", exact: true }).click();
+      await page.goto(origin + "/");
+      await page.getByRole("button", { name: "Filter by tag" }).click();
+      await page.getByRole("checkbox", { name: "weeknight" }).click();
+      await page.getByRole("button", { name: "Apply (1)" }).click();
+      await page.getByRole("button", { name: "Open QC group soup" }).click();
+      await page.getByRole("button", { name: "Skip", exact: true }).click();
+      await page.getByRole("button", { name: "Bring back favorites" }).click();
+      await page.getByText("Liked by 2 other members this week", { exact: true }).waitFor();
+      if (process.env.SMOKE_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-encore.png` });
       groupSelected = false; recipeFixture = false;
       await page.goto(origin + "/recipes");
       await page.getByRole("button", { name: "Open settings", exact: true }).click();
@@ -309,7 +361,15 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
       await servings.fill("4");
       await requiredWarning.waitFor({ state: "hidden" });
       assert.deepEqual(errors, []);
-      await page.goto(origin + "/grocery?mode=add");
+      await page.goto(origin + "/grocery");
+      await page.getByText("Dry goods", { exact: true }).waitFor();
+      await page.getByRole("link", { name: "Search ALDI for Granny Smith apples" }).waitFor();
+      if (process.env.SMOKE_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-list.png` });
+      await page.getByRole("button", { name: "Store", exact: true }).click();
+      await page.getByRole("button", { name: "Collapse ALDI" }).waitFor();
+      await page.getByRole("button", { name: "Collapse Walmart" }).waitFor();
+      await page.getByRole("button", { name: "Add", exact: true }).click();
       for (const label of ["Item name", "Quantity (optional)", "Unit (optional)"])
         await page.getByText(label, { exact: true }).waitFor();
       const householdName = page.getByRole("textbox", { name: "Manual item name", exact: true });
@@ -330,7 +390,7 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
       if (process.env.SMOKE_SCREENSHOTS)
         await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-grocery-add-ready.png` });
       await addHousehold.click();
-      await page.getByText("Household item added.", { exact: true }).waitFor();
+      await page.getByText("Item added.", { exact: true }).waitFor();
       assert.equal(groceryWrites.length, 1);
       await page.setViewportSize({ width, height });
       weeklyFixture = true;
@@ -358,38 +418,61 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
       weeklyFixture = false;
       showWelcome = true;
       await page.goto(origin + "/");
-      await page
-        .getByText("What would you like to do first?", { exact: true })
-        .waitFor();
-      await page
-        .getByRole("button", { name: "Plan meals", exact: true })
-        .click();
-      await page
-        .getByText("Explore Dinner Swipe", { exact: true })
-        .waitFor({ state: "hidden" });
-      await page.getByTestId("tour-callout").waitFor();
       await page.getByRole("button", { name: "Experience: Nutrition", exact: true }).waitFor();
-      assert.equal((await page.getByText("Switch Nutrition and Workouts", { exact: true }).count()) >= 1, true);
+      await page.getByRole("button", { name: "Swiping for: Personal", exact: true }).waitFor();
+      assert.equal(await page.getByTestId("tour-callout").count(), 0);
+      assert.equal(await page.getByText("What would you like to do first?").count(), 0);
+      workoutMode = true;
+      await page.goto(origin + "/recipes");
+      const button = name => page.getByRole("button", { name, exact: true });
+      await button("New workout").click();
+      await button("Strength Training").click();
+      await button("Edit Choose exercise").click();
+      await button("Choose exercise").click();
+      const exerciseSearch = page.getByRole("textbox", { name: "Search exercises" });
+      await page.getByText("1601 exercises", { exact: true }).waitFor();
+      assert.equal(await button("Zercher Squat").count(), 0, "Offscreen results should not all render at once");
+      await page.waitForFunction(() => {
+        const panel = document.querySelector('[data-testid="bottom-sheet-panel"]');
+        return panel && Math.abs(panel.getBoundingClientRect().bottom - innerHeight) < 1;
+      });
       if (process.env.SMOKE_SCREENSHOTS)
-        await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-experience-tour.png` });
-      await page.getByRole("button", { name: "Next tour step", exact: true }).click();
-      await page.getByTestId("tour-callout").waitFor();
-      assert.equal(
-        (await page.getByText("Choose a meal", { exact: true }).count()) >= 1,
-        true,
-      );
-      assert.equal(
-        await page.getByText("Action saved", { exact: true }).count(),
-        0,
-      );
+        await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-exercises.png` });
+      await button("Muscle group: All muscles").click();
+      await page.getByRole("radio", { name: "Glutes", exact: true }).click();
+      await button("Equipment: All equipment").click();
+      await page.getByRole("radio", { name: "Barbell", exact: true }).click();
+      await exerciseSearch.fill("zercher squat");
+      await page.getByText("1 exercise", { exact: true }).waitFor();
+      await button("Zercher Squat").click();
+      await button("Done").click();
+      await button("Edit Zercher Squat").click();
+      await button("Choose exercise").click();
+      await exerciseSearch.fill("bench press");
+      await button("Barbell Bench Press").click();
+      await button("Done").click();
+      await button("Edit Barbell Bench Press").waitFor();
+      await page.waitForFunction(() => {
+        const panel = document.querySelector('[data-testid="bottom-sheet-panel"]');
+        return panel && Math.abs(panel.getBoundingClientRect().bottom - innerHeight) < 1;
+      });
       if (process.env.SMOKE_SCREENSHOTS)
-        await page.screenshot({
-          path: `${process.env.SMOKE_SCREENSHOTS}/${width}-tutorial.png`,
-        });
-      await page.getByRole("button", { name: "Try it", exact: true }).click();
-      await page.getByRole("button", { name: "End tour", exact: true }).click();
-      await page.getByTestId("tour-toolbar").waitFor({ state: "hidden" });
+        await page.screenshot({ path: `${process.env.SMOKE_SCREENSHOTS}/${width}-builder.png` });
+      await page.locator('input[type="file"]').first().setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: photoData });
+      await button("Remove photo").waitFor();
+      await button("Save workout").click();
+      await button("View Strength Training workout").waitFor();
+      await page.reload();
+      await button("Edit Strength Training workout").click();
+      await button("Remove photo").waitFor();
+      await button("Edit Barbell Bench Press").waitFor();
+      assert.equal(routines.length, 1);
+      assert.equal(routines[0].exercises[1].name, "Barbell Bench Press");
+      assert.equal(routines[0].exercises[1].sets, 3);
+      assert.equal(routines[0].exercises[2].repeat_group, routines[0].exercises[1].repeat_group);
+      workoutMode = false;
       verifyEmail = true;
+      await page.goto(origin + "/");
       await page.reload();
       await page.getByRole("button", { name: "Swiping for: Personal", exact: true }).waitFor();
       await page.getByRole("button", { name: "Open settings", exact: true }).click();
