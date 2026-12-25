@@ -45,9 +45,61 @@ function variable(environment, name, value) {
     { stdio: ["ignore", "ignore", "pipe"] },
   );
 }
+function singleReview(settings, owner, name) {
+  const result = protection(settings, owner);
+  if (name !== "staging") return result;
+  if (result.prevent_self_review || result.wait_timer)
+    throw Error("Nonstandard staging protection requires manual reconciliation");
+  return { ...result, reviewers: [] };
+}
+
+function setExpoToken(environment) {
+  const file = path.join(os.homedir(), ".config/dinner-swipe/eas.env"),
+    stat = fs.lstatSync(file);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.uid !== process.getuid() || stat.mode & 0o077)
+    throw Error("Private owner-readable Expo credential file required");
+  const token = parseEnv(fs.readFileSync(file, "utf8")).EXPO_TOKEN;
+  if (!token) throw Error("Expo token is missing");
+  cp.execFileSync(
+    "gh",
+    ["secret", "set", "EXPO_TOKEN", "--repo", REPO, "--env", environment],
+    { input: token, stdio: ["pipe", "ignore", "pipe"] },
+  );
+}
+
+function migrateReviews(directory, protections) {
+  const flags = Object.fromEntries(api("/environments/release/variables?per_page=100").variables.map(v => [v.name, v.value]));
+  const copies = {
+    staging: ["DINNER_UNIFIED_RELEASE_ENABLED", "DINNER_VPS_STAGING_READY"],
+    production: ["DINNER_UNIFIED_RELEASE_ENABLED", "DINNER_VPS_RELEASE_READY",
+      "DINNER_MOBILE_RELEASE_ENABLED", "DINNER_ANDROID_SUBMIT_READY", "DINNER_IOS_SUBMIT_READY"],
+  };
+  const missing = [];
+  for (const [name, names] of Object.entries(copies)) {
+    const current = api(`/environments/${name}/variables?per_page=100`).variables;
+    if (!current.some(v => v.name === "DINNER_RELEASE_ENABLED" && v.value === "reviewed-v2"))
+      throw Error("Both environments must already use reviewed-v2");
+    for (const key of names) {
+      const value = flags[key];
+      if (!["reviewed-v1", "testing-v1", "disabled", "false", "true"].includes(value))
+        throw Error("Missing or unexpected activation flag: " + key);
+      if (!current.some(v => v.name === key)) missing.push({ name, key, value });
+    }
+  }
+  const copyToken = !api("/environments/production/secrets?per_page=100").secrets.some(s => s.name === "EXPO_TOKEN");
+  fs.writeFileSync(path.join(directory, "activation.json"), JSON.stringify({ missing, copyToken }, null, 2),
+    { mode: 0o600, flag: "wx" });
+  // Production and release protections are never rewritten during migration.
+  if (copyToken) setExpoToken("production");
+  for (const { name, key, value } of missing) variable(name, key, value);
+  api("/environments/staging", "PUT", protections.staging);
+  console.log("Automatic staging configured. Production and migration reviews retained.");
+}
+
 function main() {
-  if (![undefined, "--apply"].includes(process.argv[2]))
-    throw Error("Use configure-release-github.cjs [--apply]");
+  const migrate = process.argv[2] === "--single-review";
+  if (![undefined, "--apply", "--single-review"].includes(process.argv[2]))
+    throw Error("Use configure-release-github.cjs [--apply|--single-review]");
   const repo = api("");
   if (
     repo.id !== 1320936119 ||
@@ -59,9 +111,9 @@ function main() {
   console.log(
     `Administrator access verified. Existing environments: ${current.environments.map((item) => item.name).join(", ") || "none"}.`,
   );
-  if (process.argv[2] !== "--apply") {
+  if (!process.argv[2]) {
     console.log(
-      "Inspection only. --apply configures main-only reviewed environments and the Expo secret, but leaves new release activation flags disabled.",
+      "Inspection only. --apply bootstraps reviewed environments. --single-review migrates existing environments to automatic staging and one production review.",
     );
     return;
   }
@@ -77,9 +129,11 @@ function main() {
     { mode: 0o600, flag: "wx" },
   );
   const protections = {};
+  console.log("Settings backup: " + directory);
   // Inspect every existing policy before making the first provider write.
   for (const name of ["release", "staging", "production"]) {
     const old = current.environments.find((item) => item.name === name);
+    if (migrate && !old) throw Error("Bootstrap all environments before migration");
     if (!old) { protections[name] = protection(null, repo.owner.id); continue; }
     const settings = api(`/environments/${name}`),
       policies = api(
@@ -90,7 +144,15 @@ function main() {
       JSON.stringify({ settings, policies }, null, 2),
       { mode: 0o600, flag: "wx" },
     );
-    protections[name] = protection(settings, repo.owner.id);
+    protections[name] = migrate ? singleReview(settings, repo.owner.id, name) : protection(settings, repo.owner.id);
+    if (migrate && (settings.can_admins_bypass !== false ||
+        !settings.deployment_branch_policy?.custom_branch_policies ||
+        settings.deployment_branch_policy.protected_branches ||
+        policies.total_count !== 1 ||
+        (name !== "staging" && !settings.protection_rules.some(r => r.type === "required_reviewers"))))
+      throw Error("Existing branch or review protection requires manual reconciliation: " + name);
+    if (!migrate && name === "staging" && !settings.protection_rules.some(r => r.type === "required_reviewers"))
+      throw Error("Refusing to replace automatic staging with bootstrap settings");
     if (
       policies.branch_policies.some(
         (item) => item.name !== "main" || item.type !== "branch",
@@ -100,6 +162,7 @@ function main() {
         `Existing ${name} protection requires manual reconciliation; nothing was replaced`,
       );
   }
+  if (migrate) return migrateReviews(directory, protections);
   for (const name of ["release", "staging", "production"]) {
     api(`/environments/${name}`, "PUT", protections[name]);
     const policies = api(
@@ -126,22 +189,7 @@ function main() {
       if (!vars.variables.some((item) => item.name === key))
         variable(name, key, value);
   }
-  const file = path.join(os.homedir(), ".config/dinner-swipe/eas.env"),
-    stat = fs.lstatSync(file);
-  if (
-    !stat.isFile() ||
-    stat.isSymbolicLink() ||
-    stat.uid !== process.getuid() ||
-    stat.mode & 0o077
-  )
-    throw Error("Private owner-readable Expo credential file required");
-  const token = parseEnv(fs.readFileSync(file, "utf8")).EXPO_TOKEN;
-  if (!token) throw Error("Expo token is missing");
-  cp.execFileSync(
-    "gh",
-    ["secret", "set", "EXPO_TOKEN", "--repo", REPO, "--env", "release"],
-    { input: token, stdio: ["pipe", "ignore", "pipe"] },
-  );
+  setExpoToken("release");
   console.log(
     `Protected environments configured; Expo secret transferred without printing it. Settings backup: ${directory}. Activation remains separate from configuration.`,
   );
@@ -154,4 +202,4 @@ if (require.main === module) {
     process.exitCode = 1;
   }
 }
-module.exports = { protection };
+module.exports = { protection, singleReview };

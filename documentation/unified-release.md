@@ -2,9 +2,20 @@
 
 ## Daily Use
 
-Push reviewed changes to `main`, wait for all six CI jobs, then use
-**Actions > Release > Run workflow**. Ordinary pushes do not deploy or use Expo
-native build quota.
+After single-review activation, push reviewed app changes to `main`. A completed
+CI push on the exact current main commit starts **Actions > Release**. The release
+checks the six required CI jobs, builds and smoke-tests the candidate, and deploys
+to isolated staging. No app changes means no deployment or review. Pull requests
+and failed CI cannot deploy. The release workflow never approves its own jobs.
+
+1. Open [staging](https://staging.dinner.dcss.dev) after **staging / deploy** succeeds.
+2. If testing passes, open **Review deployments > production > Approve and deploy**
+   once. Reject an obsolete or failed candidate; waiting releases serialize later ones.
+3. **production / deploy** checks selected Expo runtimes, promotes the same tested
+   image digests, checks public web and API health, then publishes compatible OTA
+   updates for the selected platforms. **receipt** records verified results.
+
+**Actions > Release > Run workflow** remains available for manual operations:
 
 - **Plan** reports changed components without deploying or publishing.
 - **Staging** rehearses the API/web release without production deployment,
@@ -38,7 +49,7 @@ node infrastructure/scripts/configure-release-github.cjs
 node infrastructure/scripts/configure-release-github.cjs --apply
 ```
 
-The tool verifies administrator access to this exact repository, backs up existing
+The bootstrap tool verifies administrator access to this exact repository, backs up existing
 settings and prepares `release`, `staging` and `production` environments: main-only,
 owner review, no administrator bypass. The solo owner can approve their own run.
 Conflicting existing protection stops for manual reconciliation. The Expo token
@@ -73,9 +84,32 @@ Initial rehearsal uses `DINNER_UNIFIED_RELEASE_ENABLED=staging-v1` and the stagi
 readiness flag; production remains disabled. A GitHub environment review must be
 approved by the human owner, never automatically by the operator's stored token.
 
-The **release** approval allows preflight checks; **staging** permits the staged
-deployment. A production release later has its own **production** approval. These
-are distinct gates, even though GitHub shows them within the same workflow run.
+### Single-review migration
+
+Use only on an initialized installation. Wait for previous releases to finish.
+Keep private checksummed copies of the workflow, host helpers and environment
+settings. With both VPS claims held, install the reviewed root-owned
+`release-ingress.cjs` and `release-executor.cjs` from the verified revision.
+The ingress accepts the existing `workflow_dispatch` and CI-triggered
+`workflow_run` only, still bound to the same main caller, reusable workflow,
+signed environment, exact SHA and trusted push CI. No daemon restart is needed.
+
+Run `node infrastructure/scripts/configure-release-github.cjs --single-review`
+after explicit authorization. It requires existing main-only, no-bypass environments.
+It initializes missing activation variables from the existing release flags and
+provisions the existing private Expo credential in **production** via stdin if
+absent. Expo steps and the host transport receive their own step-scoped secrets.
+Staging gets no Expo or production credentials. Only the staging reviewer is
+removed. The **production** review stays mandatory and **release** is reserved for
+explicit migration review. The new flags in each tier are authoritative after
+migration. Native work requires a manual opt-in and store readiness. Public store
+release is never part of this workflow.
+
+Verify permissions and branch policies and run a manual staging rehearsal.
+For rollback, pause new runs, restore the staging owner review first using the
+private settings snapshot, then revert the workflow and restore the two original
+root-owned helpers. Remove only copies listed as newly created in the migration
+backup after checking for drift. Never restore user data as a workflow rollback.
 
 ## Where To QC
 
@@ -167,7 +201,10 @@ header outside its authentication-first Caddy `route` block.
 
 ## Retry And Recovery
 
-Use **Re-run failed jobs** rather than a new release for the same SHA. Existing
+Use **Re-run failed jobs** rather than a new release for the same SHA. If mobile
+publication failed after a successful host step, the retry checks this same run's
+earlier attempts, skips the completed production deployment and rechecks health.
+Another protected review may be needed for a retry. Existing
 native builds/submissions are reconciled by ID, source, runtime and platform.
 Active jobs are resumed. Incompatible runtimes, reused build numbers, failed or
 ambiguous provider requests and unexpected channel mappings stop for review.
@@ -227,8 +264,8 @@ binary is not evidence of a configured or successfully tested subscription.
 
 ## Batching Beta Feedback
 
-Ordinary main pushes run CI only. The separate owner-started Release action is
-the publication boundary; local edits and CI success do not update installed apps.
+Main pushes with app changes stage automatically after CI. The production review
+is the publication boundary; local edits and CI success do not update installed apps.
 Keep native builds disabled for compatible JS/UI batches and use the verified OTA
 path. New native binaries still require explicit quota permission and enabled,
 reviewed platform submission gates. Both protected submission-readiness flags

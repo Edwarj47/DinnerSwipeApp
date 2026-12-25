@@ -1,25 +1,5 @@
 name: Reviewed Web API Release
 on:
-  workflow_dispatch:
-    inputs:
-      sha:
-        description: Exact reviewed main commit SHA (40 lowercase hex characters)
-        required: true
-      target:
-        type: choice
-        options: [staging, production]
-        default: staging
-      scope:
-        type: choice
-        options: [api-web, web, api, api-worker-web]
-        default: api-web
-      manifest_digest:
-        description: Production only - SHA256 of the exact manifest verified on staging
-        required: false
-      migrations:
-        description: Explicitly approve reviewed forward migrations (host policy must also allow them)
-        type: boolean
-        default: false
   workflow_call:
     inputs:
       sha:
@@ -35,6 +15,18 @@ on:
         type: string
         default: ""
       migrations:
+        type: boolean
+        default: false
+      promote_after_qc:
+        type: boolean
+        default: false
+      native_builds:
+        type: boolean
+        default: false
+      android:
+        type: boolean
+        default: false
+      ios:
         type: boolean
         default: false
     outputs:
@@ -159,35 +151,98 @@ jobs:
           printf 'digest=%s\n' "$DIGEST" >> "$GITHUB_OUTPUT"
   deploy:
     needs: [candidate, promote]
-    if: ${{ !cancelled() && (needs.candidate.result == 'success' || needs.promote.result == 'success') }}
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && github.sha == inputs.sha &&
+      ((inputs.target == 'staging' && needs.candidate.result == 'success' && !inputs.android && !inputs.ios) ||
+       (inputs.target == 'production' && needs.promote.result == 'success'))
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.native_builds && 350 || 45 }}
     permissions:
       contents: read
       actions: read
       id-token: write
       packages: read
-    environment: ${{ inputs.target }}
+    environment:
+      name: ${{ inputs.target }}
+      url: ${{ inputs.target == 'production' && 'https://dinner.dcss.dev' || 'https://staging.dinner.dcss.dev' }}
     outputs:
       manifest: ${{ steps.deployed.outputs.manifest }}
+      vps: ${{ inputs.target == 'production' && steps.live.outcome || steps.deployed.outcome }}
+    env:
+      ALLOW_NATIVE_BUILDS: ${{ inputs.native_builds }}
     steps:
-      - name: Require activated protected environment
-        env:
-          ENABLED: ${{ vars.DINNER_RELEASE_ENABLED }}
-        run: test "$ENABLED" = reviewed-v1 || test "$ENABLED" = reviewed-v2
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-      - name: Retrieve the exact candidate manifest for the OIDC ingress
-        if: vars.DINNER_RELEASE_ENABLED == 'reviewed-v2'
+          package-manager-cache: false
+      - name: Require activated protected environment and fresh exact CI
+        env:
+          PROTOCOL: ${{ vars.DINNER_RELEASE_ENABLED }}
+          ENABLED: ${{ vars.DINNER_UNIFIED_RELEASE_ENABLED }}
+          VPS_READY: ${{ vars.DINNER_VPS_RELEASE_READY }}
+          STAGING_READY: ${{ vars.DINNER_VPS_STAGING_READY }}
+          SCOPE: ${{ inputs.scope }}
+          MODE: ${{ inputs.target == 'production' && 'release' || 'staging' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          VERIFIED_CI_OUTPUT: ${{ runner.temp }}/verified-ci-run.txt
+        run: |
+          test "$PROTOCOL" = reviewed-v2
+          node infrastructure/scripts/release-activation.cjs
+          node infrastructure/scripts/verify-release-ci.cjs "$GITHUB_SHA"
+      - name: Retrieve the exact candidate and any prior mobile receipts
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name reviewed-release-manifest --dir .
+          ANDROID: ${{ inputs.android }}
+          IOS: ${{ inputs.ios }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name reviewed-release-manifest --dir .
+          if [[ "$GITHUB_RUN_ATTEMPT" -gt 1 ]]; then
+            names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[] | select(.expired == false) | .name')"
+            for platform in android ios; do
+              flag=${platform^^}
+              if [[ "${!flag}" == true ]] && grep -Fxq "release-result-$platform" <<< "$names"; then
+                gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "release-result-$platform" --dir "$RUNNER_TEMP/prior-mobile"
+              fi
+            done
+          fi
+      - name: Install Expo tools for selected platforms
+        if: inputs.android || inputs.ios
+        run: |
+          npm ci
+          npm install --global eas-cli@27.2.0
+      - name: Check both selected runtimes before changing production
+        if: inputs.android || inputs.ios
+        env:
+          DINNER_MOBILE_RELEASE_ENABLED: ${{ vars.DINNER_MOBILE_RELEASE_ENABLED }}
+          DINNER_ANDROID_SUBMIT_READY: ${{ vars.DINNER_ANDROID_SUBMIT_READY }}
+          DINNER_IOS_SUBMIT_READY: ${{ vars.DINNER_IOS_SUBMIT_READY }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          ANDROID: ${{ inputs.android }}
+          IOS: ${{ inputs.ios }}
+        run: |
+          set -euo pipefail
+          for platform in android ios; do
+            flag=${platform^^}
+            if [[ "${!flag}" == true ]]; then
+              PRIOR_MOBILE_RECEIPT="$RUNNER_TEMP/prior-mobile/mobile-$platform.json" node infrastructure/scripts/release-mobile.cjs "$platform"
+              mv "$RUNNER_TEMP/mobile-$platform.json" "$RUNNER_TEMP/preflight-$platform.json"
+            fi
+          done
+      - name: Check current main and same-run VPS progress
+        id: resume
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target }}
+        run: node infrastructure/scripts/release-progress.cjs
       - name: Call the restricted host control plane
         id: deployed
+        if: inputs.scope != 'none' && steps.resume.outputs.deployed != 'true'
+        timeout-minutes: 15
         env:
           DEPLOY_KEY: ${{ secrets.DINNER_DEPLOY_KEY }}
           KNOWN_HOSTS: ${{ secrets.DINNER_DEPLOY_KNOWN_HOSTS }}
@@ -198,7 +253,6 @@ jobs:
           SOURCE_SHA: ${{ inputs.sha }}
           MANIFEST_DIGEST: ${{ needs.candidate.outputs.manifest || needs.promote.outputs.manifest }}
           SCOPE: ${{ inputs.scope }}
-          PROTOCOL: ${{ vars.DINNER_RELEASE_ENABLED }}
           APPROVED_MIGRATIONS: ${{ inputs.migrations }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
@@ -214,12 +268,52 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/dinner-ssh/known_hosts"
           chmod 600 "$RUNNER_TEMP/dinner-ssh/key" "$RUNNER_TEMP/dinner-ssh/known_hosts"
           trap 'rm -f "$RUNNER_TEMP/dinner-ssh/key" "$RUNNER_TEMP/dinner-ssh/known_hosts"' EXIT
-          if [ "$PROTOCOL" = reviewed-v2 ]; then
-            node infrastructure/scripts/release-transport.cjs
-          else
-            ssh -p "$DEPLOY_PORT" -o ConnectTimeout=15 -o ConnectionAttempts=1 -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o UserKnownHostsFile="$RUNNER_TEMP/dinner-ssh/known_hosts" -i "$RUNNER_TEMP/dinner-ssh/key" "$DEPLOY_USER@$DEPLOY_HOST" "release-v1 $TARGET $SOURCE_SHA $MANIFEST_DIGEST $SCOPE"
-          fi
+          node infrastructure/scripts/release-transport.cjs
           printf 'manifest=%s\n' "$MANIFEST_DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Verify live site and API before publishing
+        id: live
+        if: inputs.target == 'production'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node infrastructure/scripts/release-progress.cjs --live
+      - name: Publish android
+        id: android
+        if: ${{ !cancelled() && inputs.android && steps.live.outcome == 'success' }}
+        env:
+          DINNER_MOBILE_RELEASE_ENABLED: ${{ vars.DINNER_MOBILE_RELEASE_ENABLED }}
+          DINNER_ANDROID_SUBMIT_READY: ${{ vars.DINNER_ANDROID_SUBMIT_READY }}
+          DINNER_IOS_SUBMIT_READY: ${{ vars.DINNER_IOS_SUBMIT_READY }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PRIOR_MOBILE_RECEIPT: ${{ runner.temp }}/prior-mobile/mobile-android.json
+        run: node infrastructure/scripts/release-mobile.cjs android --execute
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && inputs.android && steps.android.outcome != 'skipped'
+        with:
+          name: release-result-android
+          path: ${{ runner.temp }}/mobile-android.json
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
+      - name: Publish ios
+        id: ios
+        if: ${{ !cancelled() && inputs.ios && steps.live.outcome == 'success' }}
+        env:
+          DINNER_MOBILE_RELEASE_ENABLED: ${{ vars.DINNER_MOBILE_RELEASE_ENABLED }}
+          DINNER_ANDROID_SUBMIT_READY: ${{ vars.DINNER_ANDROID_SUBMIT_READY }}
+          DINNER_IOS_SUBMIT_READY: ${{ vars.DINNER_IOS_SUBMIT_READY }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PRIOR_MOBILE_RECEIPT: ${{ runner.temp }}/prior-mobile/mobile-ios.json
+        run: node infrastructure/scripts/release-mobile.cjs ios --execute
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && inputs.ios && steps.ios.outcome != 'skipped'
+        with:
+          name: release-result-ios
+          path: ${{ runner.temp }}/mobile-ios.json
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
   report:
     needs: [candidate, promote, deploy]
     if: ${{ always() && !cancelled() }}
@@ -233,5 +327,6 @@ jobs:
         env:
           TARGET: ${{ inputs.target }}
           SOURCE_SHA: ${{ inputs.sha }}
-          DEPLOY_RESULT: ${{ needs.deploy.result }}
+          DEPLOY_RESULT: ${{ needs.deploy.outputs.vps || needs.deploy.result }}
+          PROMOTE_AFTER_QC: ${{ inputs.promote_after_qc }}
         run: node infrastructure/scripts/release-summary.cjs

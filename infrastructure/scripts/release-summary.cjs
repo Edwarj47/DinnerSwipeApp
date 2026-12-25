@@ -14,7 +14,9 @@ function summary(env) {
       "Staging uses a separate database. Your production login and saved content are not copied here.",
       "The private site gateway requires its own credentials. Retrieve only the first two lines privately on the VPS: `sudo head -n 2 /etc/dinner-swipe/staging-access.env`. Do not paste them into GitHub or chat.",
       "After passing the gateway, sign in with an isolated staging test account. External providers and billing are disabled in staging.",
-      "The **release** approval permits preflight; **staging** permits deployment. They are separate gates, not duplicate requests.",
+      ...(deployed && env.PROMOTE_AFTER_QC === "true" ? [
+        "Test the staging site above. If it passes, approve **production** once for the selected live and mobile changes. Reject the deployment if it needs fixes.",
+      ] : []),
       "This staging job does not publish to production, Expo or either app store.",
     ] : ["Store publication is separate from this API/web deployment."]),
     ...(!deployed ? ["Check the failed job and host journal before retrying. A successful image build alone is not a successful deployment."] : []),

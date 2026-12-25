@@ -98,17 +98,23 @@ function ancestor(base, head) {
   );
 }
 
+function trustedRun(run) {
+  return (
+    run.repository?.full_name === REPO &&
+    run.head_branch === "main" &&
+    ["workflow_dispatch", "workflow_run"].includes(run.event) &&
+    run.path === ".github/workflows/ship.yml"
+  );
+}
+
 async function baseline(source) {
   const runs = await github(
-    "/actions/workflows/ship.yml/runs?branch=main&event=workflow_dispatch&status=success&per_page=100",
+    "/actions/workflows/ship.yml/runs?branch=main&status=success&per_page=100",
   );
   for (const run of runs.workflow_runs) {
     if (
       String(run.id) === process.env.GITHUB_RUN_ID ||
-      run.repository?.full_name !== REPO ||
-      run.head_branch !== "main" ||
-      run.event !== "workflow_dispatch" ||
-      run.path !== ".github/workflows/ship.yml" ||
+      !trustedRun(run) ||
       !ancestor(run.head_sha, source)
     )
       continue;
@@ -165,6 +171,10 @@ async function main() {
     !SHA.test(source || "")
   )
     throw Error("Releases are restricted to this repository's main branch");
+  if (process.env.GITHUB_EVENT_NAME === "workflow_run") {
+    const trigger = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH)).workflow_run;
+    require("./release-contract.cjs").assertCi(trigger, source);
+  }
   const previous = await baseline(source);
   const value = plan(
     source,
@@ -189,4 +199,4 @@ if (require.main === module)
     console.error(error.message);
     process.exitCode = 1;
   });
-module.exports = { classify, validateReceipt, plan, ancestor, github };
+module.exports = { classify, validateReceipt, plan, ancestor, github, trustedRun };

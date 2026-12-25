@@ -1,5 +1,9 @@
 name: Release
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       mode:
@@ -24,14 +28,22 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: dinner-swipe-unified-release
+  # A failed CI run must not replace a queued release.
+  group: ${{ (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == github.sha)) && 'dinner-swipe-unified-release' || github.run_id }}
   cancel-in-progress: false
 jobs:
   plan:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'Edwarj47/DinnerSwipeApp' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_sha == github.sha))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
+      mode: ${{ github.event_name == 'workflow_run' && 'release' || inputs.mode }}
       source: ${{ steps.plan.outputs.source }}
       scope: ${{ steps.plan.outputs.scope }}
       android: ${{ steps.plan.outputs.android }}
@@ -47,7 +59,7 @@ jobs:
       - id: plan
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_PLATFORMS: ${{ inputs.platforms }}
+          RELEASE_PLATFORMS: ${{ inputs.platforms || 'both' }}
         run: node infrastructure/scripts/release-plan.cjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -56,60 +68,23 @@ jobs:
           if-no-files-found: error
           retention-days: 90
           overwrite: true
-  preflight:
+  migration-review:
     needs: plan
-    if: inputs.mode != 'plan'
+    if: github.event_name == 'workflow_dispatch' && inputs.migrations && inputs.mode != 'plan'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     environment: release
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-      - name: Require explicit activation and verified deployment prerequisites
-        env:
-          ENABLED: ${{ vars.DINNER_UNIFIED_RELEASE_ENABLED }}
-          VPS_READY: ${{ vars.DINNER_VPS_RELEASE_READY }}
-          STAGING_READY: ${{ vars.DINNER_VPS_STAGING_READY }}
-          SCOPE: ${{ needs.plan.outputs.scope }}
-          MODE: ${{ inputs.mode }}
-        run: node infrastructure/scripts/release-activation.cjs
-      - name: Require successful exact-main CI
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          SOURCE_SHA: ${{ needs.plan.outputs.source }}
-          VERIFIED_CI_OUTPUT: ${{ runner.temp }}/verified-ci-run.txt
-        run: node infrastructure/scripts/verify-release-ci.cjs "$SOURCE_SHA"
-      - if: inputs.mode == 'release' && (needs.plan.outputs.android == 'true' || needs.plan.outputs.ios == 'true')
-        run: npm ci && npm install --global eas-cli@27.2.0
-      - name: Check Expo runtime, build-number and submission prerequisites without publishing
-        if: inputs.mode == 'release'
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          DINNER_MOBILE_RELEASE_ENABLED: ${{ vars.DINNER_MOBILE_RELEASE_ENABLED }}
-          DINNER_ANDROID_SUBMIT_READY: ${{ vars.DINNER_ANDROID_SUBMIT_READY }}
-          DINNER_IOS_SUBMIT_READY: ${{ vars.DINNER_IOS_SUBMIT_READY }}
-          ALLOW_NATIVE_BUILDS: ${{ inputs.native_builds }}
-          ANDROID: ${{ needs.plan.outputs.android }}
-          IOS: ${{ needs.plan.outputs.ios }}
-        run: |
-          if [ "$ANDROID" = true ]; then node infrastructure/scripts/release-mobile.cjs android; fi
-          if [ "$IOS" = true ]; then node infrastructure/scripts/release-mobile.cjs ios; fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: mobile-preflight
-          path: ${{ runner.temp }}/mobile-*.json
-          if-no-files-found: ignore
-          retention-days: 90
-          overwrite: true
+      - run: echo "Forward migration requested. Host permission is also required."
+
   staging:
-    needs: [plan, preflight]
-    if: inputs.mode == 'staging' || needs.plan.outputs.scope != 'none'
+    needs: [plan, migration-review]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      ((!inputs.migrations && needs.migration-review.result == 'skipped') ||
+       (inputs.migrations && needs.migration-review.result == 'success')) &&
+      (needs.plan.outputs.mode == 'staging' ||
+       (needs.plan.outputs.mode == 'release' &&
+        (needs.plan.outputs.scope != 'none' || needs.plan.outputs.android == 'true' || needs.plan.outputs.ios == 'true')))
     uses: ./.github/workflows/release.yml
     permissions:
       contents: read
@@ -120,11 +95,12 @@ jobs:
       sha: ${{ needs.plan.outputs.source }}
       target: staging
       scope: api-web
-      migrations: ${{ inputs.migrations }}
-    secrets: inherit
+      migrations: ${{ github.event_name == 'workflow_dispatch' && inputs.migrations }}
+      promote_after_qc: ${{ needs.plan.outputs.mode == 'release' }}
+
   production:
     needs: [plan, staging]
-    if: inputs.mode == 'release'
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.mode == 'release' && needs.staging.result == 'success' }}
     uses: ./.github/workflows/release.yml
     permissions:
       contents: read
@@ -136,76 +112,14 @@ jobs:
       target: production
       scope: ${{ needs.plan.outputs.scope }}
       manifest_digest: ${{ needs.staging.outputs.manifest }}
-      migrations: ${{ inputs.migrations }}
-    secrets: inherit
-  mobile:
-    needs: [plan, preflight, production]
-    if: ${{ !cancelled() && inputs.mode == 'release' && needs.preflight.result == 'success' && (needs.production.result == 'success' || (needs.plan.outputs.scope == 'none' && needs.production.result == 'skipped')) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [android, ios]
-    runs-on: ubuntu-latest
-    timeout-minutes: 350
-    environment: release
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-      - id: selected
-        env:
-          PLATFORM: ${{ matrix.platform }}
-          ANDROID: ${{ needs.plan.outputs.android }}
-          IOS: ${{ needs.plan.outputs.ios }}
-        run: |
-          if { [ "$PLATFORM" = android ] && [ "$ANDROID" = true ]; } || { [ "$PLATFORM" = ios ] && [ "$IOS" = true ]; }; then
-            printf 'enabled=true\n' >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.selected.outputs.enabled == 'true'
-        run: npm ci && npm install --global eas-cli@27.2.0
-      - name: Recheck exact CI before publishing mobile changes
-        if: steps.selected.outputs.enabled == 'true'
-        env:
-          SOURCE_SHA: ${{ needs.plan.outputs.source }}
-          VERIFIED_CI_OUTPUT: ${{ runner.temp }}/verified-ci-run.txt
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node infrastructure/scripts/verify-release-ci.cjs "$SOURCE_SHA"
-      - name: Restore prior mobile progress for this release run
-        if: steps.selected.outputs.enabled == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          artifact="release-result-$PLATFORM"
-          existing="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq ".artifacts[] | select(.name == \"$artifact\" and .expired == false) | .id")"
-          if [ -n "$existing" ]; then gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$artifact" --dir "$RUNNER_TEMP/prior-mobile"; fi
-      - name: Resume or publish the selected store-testing release
-        if: steps.selected.outputs.enabled == 'true'
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          DINNER_MOBILE_RELEASE_ENABLED: ${{ vars.DINNER_MOBILE_RELEASE_ENABLED }}
-          DINNER_ANDROID_SUBMIT_READY: ${{ vars.DINNER_ANDROID_SUBMIT_READY }}
-          DINNER_IOS_SUBMIT_READY: ${{ vars.DINNER_IOS_SUBMIT_READY }}
-          ALLOW_NATIVE_BUILDS: ${{ inputs.native_builds }}
-          PLATFORM: ${{ matrix.platform }}
-          GITHUB_TOKEN: ${{ github.token }}
-          PRIOR_MOBILE_RECEIPT: ${{ runner.temp }}/prior-mobile/mobile-${{ matrix.platform }}.json
-        run: node infrastructure/scripts/release-mobile.cjs "$PLATFORM" --execute
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && steps.selected.outputs.enabled == 'true'
-        with:
-          name: release-result-${{ matrix.platform }}
-          path: ${{ runner.temp }}/mobile-${{ matrix.platform }}.json
-          if-no-files-found: error
-          retention-days: 90
-          overwrite: true
+      migrations: ${{ github.event_name == 'workflow_dispatch' && inputs.migrations }}
+      native_builds: ${{ github.event_name == 'workflow_dispatch' && inputs.native_builds }}
+      android: ${{ needs.plan.outputs.android == 'true' }}
+      ios: ${{ needs.plan.outputs.ios == 'true' }}
+
   receipt:
-    needs: [plan, preflight, production, mobile]
-    if: ${{ !cancelled() && inputs.mode == 'release' && needs.preflight.result == 'success' && needs.mobile.result == 'success' && (needs.production.result == 'success' || (needs.plan.outputs.scope == 'none' && needs.production.result == 'skipped')) }}
+    needs: [plan, production]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.mode == 'release' && needs.production.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

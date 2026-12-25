@@ -48,7 +48,7 @@ function verifyToken(token, keys, request, now = Date.now() / 1000) {
     source: claims.sha === request.sha,
     environment: claims.environment === request.tier,
     subject: claims.sub === `repo:Edwarj47@156720172/DinnerSwipeApp@1320936119:environment:${request.tier}`,
-    event: claims.event_name === "workflow_dispatch",
+    event: ["workflow_dispatch", "workflow_run"].includes(claims.event_name),
     caller: claims.workflow_ref === `${repo}/.github/workflows/ship.yml@refs/heads/main`,
     workflow: claims.job_workflow_ref === workflow,
     run: /^\d+$/.test(claims.run_id || ""),

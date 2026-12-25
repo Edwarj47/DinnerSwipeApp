@@ -238,6 +238,14 @@ async function backup(config, dir, compose) {
   );
   return database;
 }
+// Compose stops all selected containers before waiting for API health.
+// Leave the live site alone until its new API is ready.
+function serviceBatches(tier, services) {
+  if (tier !== "production" || services.length < 2 || !services.includes("dinner-swipe-web"))
+    return [services];
+  return [services.filter((s) => s !== "dinner-swipe-web"), ["dinner-swipe-web"]];
+}
+
 async function execute(request) {
   if (process.getuid() !== 0)
     throw Error("Use the separately installed restricted operator entry point");
@@ -443,18 +451,22 @@ async function execute(request) {
       migrated = true;
     }
     changed = true;
-    compose(
-      "up",
-      "-d",
-      "--no-build",
-      "--no-deps",
-      "--pull",
-      "never",
-      "--wait",
-      "--wait-timeout",
-      "120",
-      ...services,
-    );
+    for (const batch of serviceBatches(request.tier, services)) {
+      compose(
+        "up",
+        "-d",
+        "--no-build",
+        "--no-deps",
+        "--pull",
+        "never",
+        "--wait",
+        "--wait-timeout",
+        "120",
+        ...batch,
+      );
+      if (!stage && web && batch.includes(config.apiService) && !(await ready(readyUrl)))
+        throw Error("Production API not ready; stopping before web replacement");
+    }
     for (const service of services) {
       const image = service.endsWith("web") ? m.web : m.api;
       const expected = run(["image", "inspect", image, "--format", "{{.Id}}"]);
@@ -592,6 +604,7 @@ if (require.main === module) {
     });
 }
 module.exports = {
+  serviceBatches,
   assertSourceFingerprints,
   backup,
   approval,

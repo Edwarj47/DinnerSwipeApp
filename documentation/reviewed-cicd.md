@@ -4,14 +4,17 @@
 
 Protected staging deployment is active and its first complete GitHub rehearsal
 passed for source `d6f8f37073b2b90e947655b61c16dfd06838eb14`, run46334752359.
-Production and mobile activation remain separate gates. See
+Run `51859995272` verified production and both OTA updates before the single-review
+migration. See
 [unified-release.md](unified-release.md) for the single Release entry point, OIDC
 transport and current controls. Staging's public TLS, private access, restricted
 SSH, exact-image deployment and readiness were verified; production promotion and
 rollback acceptance must be recorded separately. Source tests alone are not
 deployment proof.
 
-Ordinary pushes run validation, not production deployment. A reviewed staging
+Successful main push CI can start isolated staging, never unreviewed production.
+After staging QC one production review covers the live services and selected
+compatible mobile updates. A reviewed staging
 candidate is built once, smoke-tested and recorded with immutable GHCR image
 digests, source SHA, schema revision and successful exact-commit main CI run.
 Production promotes that same manifest without rebuilding. A separately approved
@@ -111,7 +114,7 @@ These are operator prerequisites, not changes already made by this task:
    and optional boolean `rollbackCompatible`. Never use string booleans or broad
    automatic approval. Production additionally needs the executor's exact staged
    manifest proof, no older than seven days.
-8. In each GitHub release environment set `DINNER_RELEASE_ENABLED=reviewed-v1`,
+8. In each GitHub deployment environment set `DINNER_RELEASE_ENABLED=reviewed-v2`,
    `DINNER_DEPLOY_HOST`, `DINNER_DEPLOY_USER`; add tier-specific `DINNER_DEPLOY_KEY`
    and pinned `DINNER_DEPLOY_KNOWN_HOSTS` secrets. Preview separately needs the
    approved `EXPO_TOKEN`. Never disable SSH host-key checks or put application
@@ -135,6 +138,9 @@ images must match approved digests and source labels. Checks cover the running
 image IDs, API database/schema readiness, web HTML/referenced JavaScript when
 web changes, and unchanged unrelated container identities. Production is not
 verified from the old API's health alone. No database restore/downgrade is automatic.
+On combined production upgrades, start the API and worker and pass API readiness
+before replacing the web container. This reduces the web gap while the API starts;
+single-instance replacements can still briefly interrupt requests.
 
 The SSH entry point launches a root-private `dinner-release-<id>` tmux job. Logs
 and an atomically written result are under `/var/lib/dinner-swipe/jobs/<id>`; SSH

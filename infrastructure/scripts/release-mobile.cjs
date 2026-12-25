@@ -8,7 +8,7 @@ const {
   PUBLIC_ENV,
   PROJECT_ID,
 } = require("./check-ota-runtime.cjs");
-const { ancestor, github } = require("./release-plan.cjs");
+const { ancestor, github, trustedRun } = require("./release-plan.cjs");
 const { checkStoreConfig } = require("./store-build-preflight.cjs");
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -196,11 +196,11 @@ function pages(read) {
 function publicationStarted(jobs, platform) {
   return jobs.some(
     (job) =>
-      job.name === `mobile (${platform})` &&
       job.steps?.some(
         (step) =>
-          step.name ===
-            "Resume or publish the selected store-testing release" &&
+          ((job.name === `mobile (${platform})` &&
+            step.name === "Resume or publish the selected store-testing release") ||
+            (job.name === "production / deploy" && step.name === `Publish ${platform}`)) &&
           step.started_at &&
           step.conclusion !== "skipped",
       ),
@@ -208,15 +208,14 @@ function publicationStarted(jobs, platform) {
 }
 async function previousPublication(source, platform) {
   const runs = await github(
-    `/actions/workflows/ship.yml/runs?head_sha=${source}&event=workflow_dispatch&per_page=100`,
+    `/actions/workflows/ship.yml/runs?head_sha=${source}&per_page=100`,
   );
   if (runs.total_count > 100)
     throw Error("Release history requires operator reconciliation");
   for (const run of runs.workflow_runs) {
     if (
       run.head_sha !== source ||
-      run.head_branch !== "main" ||
-      run.path !== ".github/workflows/ship.yml"
+      !trustedRun(run)
     )
       continue;
     if (String(run.id) === process.env.GITHUB_RUN_ID) {
@@ -365,9 +364,9 @@ async function main() {
   }
   const selected = chooseBuild(builds, context, readContract, ancestor);
   requireSubmissionReadiness(selected.mode, platform, process.env);
-  if (selected.mode === "native" && process.env.ALLOW_NATIVE_BUILDS !== "true")
+  if (selected.mode !== "ota" && process.env.ALLOW_NATIVE_BUILDS !== "true")
     throw Error(
-      `${platform} needs a new store binary. Review the plan, then explicitly allow native builds; no Expo build was consumed.`,
+      `${platform} requires a native build or submission. Explicitly allow native builds in the manual Release workflow; no Expo build was consumed.`,
     );
   const output = {
     version: 1,

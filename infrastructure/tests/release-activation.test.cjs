@@ -61,23 +61,29 @@ test("staging-only activation never authorizes production or mobile", () => {
     true,
   );
 });
-test("production, mobile and receipts have explicit release-mode workflow gates", () => {
+test("main CI automatically stages app changes, then one protected job publishes after QC", () => {
   const source = fs.readFileSync(
     path.join(__dirname, "../../.github/workflows/ship.yml"),
     "utf8",
   );
-  assert.match(
-    source,
-    /production:\n    needs: \[plan, staging\]\n    if: inputs.mode == 'release'/,
-  );
-  assert.equal(
-    (source.match(/!cancelled\(\) && inputs.mode == 'release'/g) || []).length,
-    2,
-  );
-  assert.match(
-    source,
-    /Check Expo runtime[^\n]*\n        if: inputs.mode == 'release'/,
-  );
+  const release = fs.readFileSync(path.join(__dirname, "../../.github/workflows/release.yml"), "utf8");
+  for (const check of ["workflow_run:", "workflows: [CI]", "branches: [main]",
+    "github.event.workflow_run.event == 'push'", "github.event.workflow_run.conclusion == 'success'",
+    "github.event.workflow_run.head_sha == github.sha", "github.event.workflow_run.head_repository.full_name == github.repository",
+    "needs.staging.result == 'success'", "needs.plan.outputs.mode == 'release'", "needs.production.result == 'success'",
+    "github.event_name == 'workflow_dispatch' && inputs.migrations",
+    "github.event_name == 'workflow_dispatch' && inputs.native_builds"]) assert.ok(source.includes(check), check);
+  assert.doesNotMatch(source, /EXPO_TOKEN|secrets: inherit/);
+  assert.equal(source.match(/environment:/g).length, 1);
+  assert.match(source, /migration-review:[\s\S]*inputs\.migrations[\s\S]*environment: release/);
+  assert.equal(release.match(/environment:/g).length, 1);
+  assert.match(release, /environment:\n      name: \$\{\{ inputs.target \}\}/);
+  assert.match(release, /inputs.target == 'staging' && needs.candidate.result == 'success' && !inputs.android && !inputs.ios/);
+  assert.doesNotMatch(release, /workflow_dispatch:/);
+  const order = ["Check both selected runtimes", "Call the restricted host control plane",
+    "release-progress.cjs --live", "Publish android", "Publish ios"].map(s => release.indexOf(s));
+  assert.ok(order.every((n, i) => n > (order[i - 1] ?? -1)));
+  assert.equal(release.match(/steps.live.outcome == 'success' \}\}/g).length, 2);
 });
 test("deployment accounts and key commands are fixed to one tier and no forwarding", () => {
   const key =

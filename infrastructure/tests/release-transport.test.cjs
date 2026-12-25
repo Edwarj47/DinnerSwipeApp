@@ -20,11 +20,13 @@ test("deployment SSH explicitly supports the restricted port and bounded connect
     assert.throws(() => sshArguments({ ...base, DEPLOY_PORT: port }, "test"));
   assert.throws(() => sshArguments({ ...base, DEPLOY_HOST: "-oProxyCommand=sh" }, "test"));
 });
-test("QC summary distinguishes candidate builds from verified deployment and separate approvals", () => {
+test("QC summary offers one review only after a successful release-mode stage", () => {
   const env = { TARGET: "staging", SOURCE_SHA: "a".repeat(40), DEPLOY_RESULT: "failure" };
   assert.match(summary(env), /Deployment not verified/);
   assert.match(summary(env), /https:\/\/staging\.dinner\.dcss\.dev/);
-  assert.match(summary(env), /separate gates, not duplicate/);
+  assert.doesNotMatch(summary({ ...env, PROMOTE_AFTER_QC: "true" }), /approve/);
+  assert.doesNotMatch(summary({ ...env, DEPLOY_RESULT: "success" }), /approve/);
+  assert.match(summary({ ...env, DEPLOY_RESULT: "success", PROMOTE_AFTER_QC: "true" }), /approve \*\*production\*\* once/);
   assert.match(summary(env), /production login and saved content are not copied/);
   assert.match(summary({ ...env, DEPLOY_RESULT: "success" }), /\*\*Deployment verified/);
   assert.throws(() => summary({ ...env, TARGET: "https://attacker.invalid" }));

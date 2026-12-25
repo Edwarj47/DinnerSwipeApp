@@ -1,14 +1,14 @@
 const fs = require("node:fs"),
   cp = require("node:child_process"),
   crypto = require("node:crypto");
-const { github } = require("./release-plan.cjs"),
+const { github, trustedRun } = require("./release-plan.cjs"),
   { manifest } = require("./release-contract.cjs");
 async function main() {
   const sha = process.env.SOURCE_SHA;
   if (!/^[a-f0-9]{40}$/.test(sha || ""))
     throw Error("Exact candidate source required");
   const runs = await github(
-    `/actions/workflows/ship.yml/runs?head_sha=${sha}&branch=main&event=workflow_dispatch&per_page=100`,
+    `/actions/workflows/ship.yml/runs?head_sha=${sha}&branch=main&per_page=100`,
   );
   if (runs.total_count > 100)
     throw Error("Candidate history requires operator review");
@@ -18,8 +18,7 @@ async function main() {
       .filter(
         (run) =>
           run.head_sha === sha &&
-          run.head_branch === "main" &&
-          run.path === ".github/workflows/ship.yml",
+          trustedRun(run),
       )
       .map((run) => String(run.id)),
   ];

@@ -152,6 +152,9 @@ test("retry evidence distinguishes entered publication from excluded or skipped 
   };
   assert.equal(publicationStarted([job], "android"), true);
   assert.equal(publicationStarted([job], "ios"), false);
+  const combined = { name: "production / deploy", steps: [{ ...job.steps[0], name: "Publish ios" }] };
+  assert.equal(publicationStarted([combined], "ios"), true);
+  assert.equal(publicationStarted([combined], "android"), false);
   assert.equal(
     publicationStarted(
       [{ ...job, steps: [{ ...job.steps[0], conclusion: "skipped" }] }],
@@ -457,6 +460,7 @@ test("host ingress accepts only signed, short-lived exact-source environment ide
     return `${raw}.${crypto.sign("RSA-SHA256", Buffer.from(raw), privateKey).toString("base64url")}`;
   };
   assert.equal(verifyToken(sign(claims), [key], request, now).sha, sha);
+  assert.equal(verifyToken(sign({ ...claims, event_name: "workflow_run" }), [key], request, now).sha, sha);
   for (const change of [
     { aud: "other" },
     { repository_id: "123" },
