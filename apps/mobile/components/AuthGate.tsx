@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useGlobalSearchParams, usePathname, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -20,7 +20,7 @@ import { Button } from "@/components/Button";
 import { KeyboardFormView } from "@/components/KeyboardFormView";
 import { PasswordResetForm } from "@/features/settings/PasswordResetForm";
 import { useThemeColors, useThemedStyles, ThemeColors } from "@/components/theme";
-import { AuthSessionContext } from "@/services/session";
+import { AuthSessionContext, PasswordSignInContext } from "@/services/session";
 import { usePlannerStore } from "@/stores/plannerStore";
 import { deviceOffline } from "@/services/offlineStore";
 import {
@@ -65,7 +65,8 @@ export function AuthGate({ children }: Props) {
   const [sessionUserId, setSessionUserId] = useState<string | null>(null);
   const sessionCheck = useRef(0);
   const previousEmail = useRef<string | null>(null);
-  const [authMode, setAuthMode] = useState<AuthMode>(accountTools ? "login" : "choice");
+  const passwordSignIn = useContext(PasswordSignInContext);
+  const [authMode, setAuthMode] = useState<AuthMode>(accountTools || passwordSignIn ? "login" : "choice");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -143,7 +144,7 @@ export function AuthGate({ children }: Props) {
     void getBiometricSettings().then((settings) => {
       setBiometricSettings(settings);
       if (settings.enabled) setEnableBiometricAfterAuth(true);
-    });
+    }).catch(() => setBiometricSettings(null));
   }, []);
 
   const normalizedEmail = email.trim();
@@ -188,7 +189,7 @@ export function AuthGate({ children }: Props) {
     setPendingMode(mode);
     setStatus("");
     try {
-      if (accountTools && deviceOffline()) await reconnectOffline({ accountOnly: true });
+      if (deviceOffline()) await reconnectOffline({ accountOnly: true });
       const tokens = await apiFetch<{ access_token: string; refresh_token: string }>(`/api/v1/auth/${mode}`, {
         method: "POST",
         body: JSON.stringify({

@@ -16,6 +16,10 @@ from the requested GitHub push and Android APK build.
 - Shared ingredients reference the same shopping item. Per-recipe amounts are
   shown separately from the combined shopping total; checkmarks and quantity
   edits apply to that shared total, including queued offline grocery edits.
+- New pantry entries come from a current grocery item, not a separate text field.
+  The pantry tab edits or removes existing stock. Fully covered items stay in
+  each list view with a checkmark and strikethrough. Removing stock restores the
+  purchase checkbox to its independent value. No stock is deleted on upgrade.
 - In Pantry opens two choices: Have enough for this week, or an amount available
   with its unit. Known stock is subtracted once from the combined requirements,
   not once per recipe. Need three onions and have one means buy two.
@@ -61,8 +65,9 @@ from the requested GitHub push and Android APK build.
    quantity; recipe ingredient definitions should not change.
 3. With two recipes needing three onions total, select In Pantry and save one
    each. Verify the shared shopping total is two in both sections. Regenerate
-   twice and verify no additional subtraction. Then choose enough for this week,
-   add another onion recipe, and verify coverage needs confirmation. Remove
+   twice and verify no additional subtraction. Then choose enough for this week
+   and verify the onions remain crossed off in both sections. Add another
+   onion recipe and verify coverage needs confirmation. Remove
    pantry stock and verify full requirements return without changing other rows.
 4. Ignore a recipe warning, reopen Needs Work, and expand Ignored feedback.
    Verify the warnings remain, then choose Review again. Use a separate account

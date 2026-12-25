@@ -42,6 +42,8 @@ def test_partial_stock_subtracted_once_and_not_consumed_by_planning(
     assert current["pantry_coverage_version"] == 1
     assert current["items"][0]["id"] == item_id
     assert current["items"][0]["quantity"] == 2 and current["items"][0]["required_quantity"] == 3
+    assert not current["items"][0]["is_checked"]
+    assert not current["items"][0]["pantry_covered"]
     assert len(current["recipe_groups"]) == 2
     assert [group["items"][0]["recipe_quantity"] for group in current["recipe_groups"]] == [2, 1]
     repeated = client.post(
@@ -78,7 +80,12 @@ def test_enough_is_week_scoped_and_rechecks_changed_requirements(
         json={"coverage_mode": "enough"},
     )
     assert saved.status_code == 200
-    assert client.get("/api/v1/grocery-lists/current", headers=auth_headers).json()["items"] == []
+    current = client.get("/api/v1/grocery-lists/current", headers=auth_headers).json()
+    row = current["items"][0]
+    assert row["id"] == item_id and row["is_checked"] and row["pantry_covered"]
+    assert row["quantity"] == 0 and row["required_quantity"] == 3
+    assert len(current["recipe_groups"]) == 2
+    assert all(group["items"][0]["is_checked"] for group in current["recipe_groups"])
     save_meal(
         client,
         auth_headers,
@@ -87,6 +94,7 @@ def test_enough_is_week_scoped_and_rechecks_changed_requirements(
     )
     current = client.get("/api/v1/grocery-lists/current", headers=auth_headers).json()
     assert current["items"][0]["quantity"] == 4
+    assert not current["items"][0]["is_checked"]
     assert "Confirm pantry" in current["items"][0]["notes"]
     assert client.get("/api/v1/grocery-lists/pantry", headers=auth_headers).json()[0][
         "needs_confirmation"
@@ -96,7 +104,9 @@ def test_enough_is_week_scoped_and_rechecks_changed_requirements(
         headers=auth_headers,
         json={"normalized_name": "red onion", "coverage_mode": "enough"},
     )
-    assert client.get("/api/v1/grocery-lists/current", headers=auth_headers).json()["items"] == []
+    assert client.get("/api/v1/grocery-lists/current", headers=auth_headers).json()["items"][0][
+        "pantry_covered"
+    ]
     entry = db_session.get(PantryItem, saved.json()["id"])
     assert entry and entry.week_start
     entry.week_start -= timedelta(days=7)
@@ -126,8 +136,11 @@ def test_unit_mismatches_unknown_quantities_and_invalid_stock_are_not_guessed(
         ],
     )
     endpoint = "/api/v1/grocery-lists/pantry"
+    item_id = client.get("/api/v1/grocery-lists/current", headers=auth_headers).json()["items"][0][
+        "id"
+    ]
     response = client.post(
-        endpoint,
+        f"/api/v1/grocery-lists/items/{item_id}/pantry",
         headers=auth_headers,
         json={"normalized_name": "rice", "coverage_mode": "quantity", "quantity": 1, "unit": "kg"},
     )
@@ -200,6 +213,42 @@ def test_manual_stock_changes_are_idempotent_and_preserve_other_item_ids(
         ]
     }
     assert items[ids[0]]["quantity"] == 3
+
+
+def test_full_quantity_stays_checked_through_regeneration_until_pantry_removal(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    item_id = prepare(client, auth_headers)
+    base = "/api/v1/grocery-lists"
+    stock = client.post(
+        f"{base}/items/{item_id}/pantry",
+        headers=auth_headers,
+        json={"coverage_mode": "quantity", "quantity": 3, "unit": "each"},
+    ).json()
+    current = client.post(f"{base}/current/regenerate", headers=auth_headers).json()
+    row = current["items"][0]
+    assert row["id"] == item_id and row["quantity"] == 0 and row["is_checked"]
+    assert row["pantry_covered"]
+    client.delete(f"{base}/pantry/{stock['id']}", headers=auth_headers)
+    row = client.get(f"{base}/current", headers=auth_headers).json()["items"][0]
+    assert row["id"] == item_id and row["quantity"] == 3
+    assert not row["is_checked"] and not row["pantry_covered"]
+
+
+def test_manual_item_without_amount_restores_unknown_when_coverage_changes(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    base = "/api/v1/grocery-lists"
+    item = client.post(
+        f"{base}/current/items", headers=auth_headers, json={"display_name": "Foil"}
+    ).json()
+    path = f"{base}/items/{item['id']}/pantry"
+    client.post(path, headers=auth_headers, json={"coverage_mode": "enough"})
+    row = client.get(f"{base}/current", headers=auth_headers).json()["items"][0]
+    assert row["is_checked"] and row["pantry_covered"]
+    client.post(path, headers=auth_headers, json={"coverage_mode": "quantity", "quantity": 1})
+    row = client.get(f"{base}/current", headers=auth_headers).json()["items"][0]
+    assert row["quantity"] is None and not row["is_checked"]
 
 
 def test_summary_supports_today_and_full_year_with_exact_end_date(

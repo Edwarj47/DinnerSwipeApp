@@ -123,7 +123,8 @@ def test_shared_recipe_groups_and_pantry_are_connected(
     )
     assert added.status_code == 200, added.text
     current = client.get("/api/v1/grocery-lists/current", headers=auth_headers).json()
-    assert not any(item["normalized_name"] == "red onion" for item in current["items"])
+    covered = next(item for item in current["items"] if item["id"] == taco_onion["id"])
+    assert covered["pantry_covered"] and covered["quantity"] == 0
     unchanged_rice = next(item for item in current["items"] if item["id"] == rice["id"])
     assert unchanged_rice["quantity"] == 7 and unchanged_rice["is_checked"]
     duplicate = client.post(
@@ -135,6 +136,8 @@ def test_shared_recipe_groups_and_pantry_are_connected(
     )
     assert restored.status_code == 200
     current = client.get("/api/v1/grocery-lists/current", headers=auth_headers).json()
+    purchased = next(item for item in current["items"] if item["id"] == taco_onion["id"])
+    assert purchased["is_checked"] and not purchased["pantry_covered"]
     assert (
         next(item for item in current["items"] if item["normalized_name"] == "red onion")[
             "quantity"
@@ -183,7 +186,8 @@ def test_grocery_groups_do_not_guess_units_or_unknown_amounts(
         f"/api/v1/grocery-lists/items/{items['cup']['id']}/pantry", headers=auth_headers
     )
     assert pantry.status_code == 200
-    assert client.get("/api/v1/grocery-lists/current", headers=auth_headers).json()["items"] == []
+    covered = client.get("/api/v1/grocery-lists/current", headers=auth_headers).json()["items"]
+    assert len(covered) == 2 and all(row["pantry_covered"] for row in covered)
 
 
 def test_feedback_ignored_per_user_preserves_warning_and_settings(

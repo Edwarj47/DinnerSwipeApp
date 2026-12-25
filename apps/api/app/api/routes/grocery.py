@@ -146,8 +146,38 @@ def list_current(
     adapter = get_retailer_adapter(current_user.profile.preferred_grocery_retailer)
     organization = _organization(current_user.profile)
     stores = organization.get("stores", {})
+    # A purchase and pantry coverage are independent. Never overwrite a user's check.
+    zero_names = {item.normalized_name for item in items if item.quantity == 0}
+    stock = (
+        {
+            row.normalized_name: row
+            for row in db.scalars(
+                select(PantryItem).where(
+                    _scope(PantryItem, current_user, household_id),
+                    PantryItem.normalized_name.in_(zero_names),
+                )
+            )
+        }
+        if zero_names
+        else {}
+    )
     serialized = []
     for item in items:
+        entry = stock.get(item.normalized_name)
+        covered = (
+            item.quantity == 0
+            and entry is not None
+            and (
+                entry.coverage_mode == "legacy"
+                or (entry.coverage_mode == "enough" and entry.week_start == plan.week_start)
+                or (
+                    entry.coverage_mode == "quantity"
+                    and unit_key(item.unit) == unit_key(entry.unit)
+                    and item.required_quantity is not None
+                    and 0 < item.required_quantity <= (entry.quantity or 0)
+                )
+            )
+        )
         category = organization.get("categories", {}).get(item.normalized_name, item.category)
         retailer = get_retailer_adapter(stores.get(category, adapter.retailer_name))
         label, parsed_quantity, parsed_unit = item_parts(item.display_name)
@@ -162,7 +192,8 @@ def list_current(
                 "required_quantity": item.required_quantity,
                 "unit": item.unit or parsed_unit,
                 "category": category,
-                "is_checked": item.is_checked,
+                "is_checked": item.is_checked or covered,
+                "pantry_covered": covered,
                 "walmart_search_url": WalmartSearchLinkAdapter().build_search_url(product),
                 "retailer_name": retailer.retailer_name,
                 "retailer_display_name": retailer.display_name,
@@ -309,14 +340,14 @@ def pantry(
 
 @router.post("/pantry")
 @group_router.post("/pantry")
-def add_pantry(
+def update_pantry(
     payload: PantryItemIn, db: DbDep, current_user: BasicUser, household_id: str | None = None
 ) -> dict[str, str]:
     normalized_name = normalize_name(payload.normalized_name)
     if not normalized_name:
         raise HTTPException(status_code=400, detail="Pantry item name is required")
     plan = _plan(db, current_user, household_id, lock=True)
-    item = _save_pantry(db, current_user, plan, normalized_name, payload.category, payload)
+    item = _save_pantry(db, current_user, plan, normalized_name, payload, source=None)
     db.commit()
     return {"id": item.id}
 
@@ -326,8 +357,9 @@ def _save_pantry(
     current_user: BasicUser,
     plan: WeeklyPlan,
     normalized_name: str,
-    category: str,
     payload: PantryCoverageIn,
+    *,
+    source: GroceryListItem | None,
 ) -> PantryItem:
     if payload.coverage_mode == "quantity" and payload.quantity is None:
         raise HTTPException(422, "Enter the amount available in your pantry")
@@ -338,11 +370,13 @@ def _save_pantry(
         )
     )
     if not item:
+        if source is None:
+            raise HTTPException(409, "Add pantry items from your grocery list.")
         item = PantryItem(
             user_id=None if plan.household_id else current_user.id,
             household_id=plan.household_id,
             normalized_name=normalized_name,
-            category=category,
+            category=source.category,
         )
         db.add(item)
     item.coverage_mode = payload.coverage_mode
@@ -374,7 +408,7 @@ def item_to_pantry(
     if not grocery or grocery.weekly_plan_id != plan.id:
         raise HTTPException(409, "Refresh this week's grocery list first")
     pantry_item = _save_pantry(
-        db, current_user, plan, item.normalized_name, item.category, payload or PantryCoverageIn()
+        db, current_user, plan, item.normalized_name, payload or PantryCoverageIn(), source=item
     )
     db.commit()
     return {"id": pantry_item.id}

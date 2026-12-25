@@ -42,9 +42,9 @@ test("connection failure offers retry without clearing credentials or exposing p
   } finally { screen.unmount(); client.clear(); }
 }, 20_000);
 
-test("signed-out account access can retry sign-in after a transient network failure", async () => {
+test.each(["/", "/delete-account"])("signed-out access at %s can retry sign-in after a transient network failure", async path => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  jest.mocked(usePathname).mockReturnValue("/delete-account");
+  jest.mocked(usePathname).mockReturnValue(path);
   let signedIn = false, attempts = 0;
   jest.mocked(getToken).mockImplementation(async () => signedIn ? "fixture-token" : null);
   jest.mocked(getRefreshToken).mockResolvedValue(null);
@@ -64,6 +64,7 @@ test("signed-out account access can retry sign-in after a transient network fail
   setDeviceOffline(false);
   const screen = render(<QueryClientProvider client={client}><AuthGate><Protected /></AuthGate></QueryClientProvider>);
   try {
+    if (path === "/") fireEvent.press(await screen.findByLabelText("Log in"));
     fireEvent.changeText(await screen.findByLabelText("Email"), "fixture@example.com");
     fireEvent.changeText(screen.getByLabelText("Password"), "fixture-password");
     fireEvent.press(screen.getByLabelText("Sign in"));

@@ -37,7 +37,7 @@ export const TOUR_STEPS: TourStep[] = [
   { id: "grocery-list", section: "grocery", path: "/grocery", params: { mode: "list" },
     title: "Shop from your plan", body: "Regenerate builds ingredients from your planned meals. Check items off, or tap one to adjust it and search your preferred store. Add keeps household extras on the list." },
   { id: "grocery-pantry", section: "grocery", path: "/grocery", params: { mode: "pantry" },
-    title: "Already in the cupboard?", body: "Add pantry staples here to leave them out of generated groceries. Regenerate the list after saving an exclusion. This step is optional." },
+    title: "Already in the cupboard?", body: "Choose In Pantry on a grocery item. Items you have enough of stay crossed off. You can update or remove stock here." },
   { id: "preferences", section: "preferences", path: "/",
     title: "Food and shopping preferences", body: "In User settings, open Meals to choose servings, a store, allergens, and dislikes. Save changes you want to keep. Always check ingredients." },
   { id: "groups", section: "groups", path: "/",

@@ -198,8 +198,11 @@ def test_extra_requests_shared_pantry_and_macro_portions(
     )
     slot = client.get(f"{base}/weekly-plans/current", headers=member).json()["slots"][0]
     # Private pantry stock never covers a group's requirements.
-    client.post(
-        "/api/v1/grocery-lists/pantry",
+    private = client.post(
+        "/api/v1/grocery-lists/current/items", headers=member, json={"display_name": "Red onion"}
+    ).json()
+    saved = client.post(
+        f"/api/v1/grocery-lists/items/{private['id']}/pantry",
         headers=member,
         json={
             "normalized_name": "red onion",
@@ -207,6 +210,13 @@ def test_extra_requests_shared_pantry_and_macro_portions(
             "quantity": 100,
             "unit": "each",
         },
+    )
+    assert saved.status_code == 200
+    assert (
+        client.post(
+            f"{base}/grocery-lists/pantry", headers=member, json={"normalized_name": "red onion"}
+        ).status_code
+        == 409
     )
     groceries = client.get(f"{base}/grocery-lists/current", headers=member).json()
     item = groceries["items"][0]

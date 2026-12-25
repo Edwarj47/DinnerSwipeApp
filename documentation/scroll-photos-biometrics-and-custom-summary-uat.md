@@ -16,6 +16,11 @@
   Apply. Invalid values do not query or overwrite preferences.
 - Calendar/Trends retain their existing ranges and all-time export; the wider
   summary range does not expand their bounded daily-series payloads.
+- Native cold starts with a saved session require an unlock. With biometrics off
+  or no longer enrolled, verify that the password form appears and requires a
+  network connection. Repeat after the configured time away from the app
+  (default five minutes). A shorter switch should preserve the current form.
+  Verify browser refresh still uses the web session.
 - Biometric prompts wait for active foreground state. Cancellation stays locked
   for a manual retry instead of looping on a delayed foreground event. Successful
   native prompt transitions do not immediately re-lock the app. Password fallback

@@ -90,7 +90,7 @@ export function RecipeLibrarySection({ collection, q, onOpen, onActions }: {
             <Button key={tag} label={tag} compact icon={tags.includes(tag) ? "checkmark" : "remove-circle-outline"}
               disabled={batch.isPending} onPress={() => setEntry((tags.includes(tag) ? tags.filter(value => value !== tag) : [...tags, tag]).join(", "))} />
           )}</View> : null}
-          <Button label="Apply tags" icon="checkmark" variant="primary" disabled={batch.isPending || !tags.length || !selection.size || offline}
+          <Button label="Apply changes" icon="checkmark" variant="primary" disabled={batch.isPending || !tags.length || !selection.size || offline}
             onPress={() => batch.mutate()} />
           {batch.error ? <Text accessibilityRole="alert" style={styles.error}>{batch.error.message}</Text> : null}
         </> : <Button label="Tag recipes" icon="pricetags-outline" disabled={offline} onPress={() => { batch.reset(); setNotice(""); setTagging(true); }} />

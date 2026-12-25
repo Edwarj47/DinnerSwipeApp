@@ -213,17 +213,18 @@ test("offline checkbox taps persist locally instead of being paused by the query
 test("grocery groups start expanded, collapse individually and share checks and pantry actions", async () => {
   let onion = { id: "onion", display_name: "Red onion", quantity: 3, unit: null, category: "produce", is_checked: false, match_status: "search_link" };
   let available = true;
-  const pantry = [{ id: "pantry", normalized_name: "red onion", category: "produce" }];
+  const pantry = [{ id: "pantry", normalized_name: "red onion", category: "produce", coverage_mode: "enough" }];
   request.mockImplementation(async (path, init) => {
     if (path === "/api/v1/grocery-lists/items/onion/pantry") { available = false; return { id: "pantry" }; }
+    if (path === "/api/v1/grocery-lists/pantry/pantry" && init?.method === "DELETE") { available = true; return {}; }
     if (path === "/api/v1/grocery-lists/items/onion") { onion = { ...onion, ...JSON.parse(String(init?.body)) }; return {}; }
     if (path === "/api/v1/grocery-lists/pantry") return available ? [] : pantry;
     if (path === "/api/v1/grocery-lists/current") return {
-      items: available ? [onion] : [], pantry_coverage_version: 1,
-      recipe_groups: available ? [
+      items: [available ? onion : { ...onion, quantity: 0, required_quantity: 3, is_checked: true, pantry_covered: true }], pantry_coverage_version: 1,
+      recipe_groups: [
         { recipe_id: "tacos", recipe_name: "Tacos", items: [{ ...onion, is_checked: false, recipe_quantity: 2, recipe_count: 2 }] },
         { recipe_id: "salad", recipe_name: "Salad", items: [{ ...onion, is_checked: false, recipe_quantity: 1, recipe_count: 2 }] }
-      ] : []
+      ]
     };
     return {};
   });
@@ -243,14 +244,33 @@ test("grocery groups start expanded, collapse individually and share checks and 
     expect(StyleSheet.flatten(screen.getAllByRole("checkbox")[0].props.style)).toMatchObject({ width: 44, minHeight: 44 });
     fireEvent.press(screen.getAllByRole("checkbox")[0]);
     await waitFor(() => expect(screen.getAllByRole("checkbox").every(item => item.props.accessibilityState.checked)).toBe(true));
+    fireEvent.press(screen.getAllByRole("checkbox")[1]);
+    await waitFor(() => expect(screen.client.isMutating()).toBe(0));
+    expect(screen.getByText("1 left to grab")).toBeTruthy();
     fireEvent.press(screen.getAllByLabelText("Put Red onion in pantry")[1]);
     expect(request.mock.calls.some(([path]) => path.endsWith("/onion/pantry"))).toBe(false);
     fireEvent.press(screen.getByLabelText("Have enough for this week"));
-    await waitFor(() => expect(screen.queryByText("Red onion")).toBeNull());
+    await screen.findByText("Covered for this week's meals.");
+    expect(screen.getAllByText("In pantry")).toHaveLength(2);
+    for (const row of screen.getAllByText("Red onion")) expect(row).toHaveStyle({ textDecorationLine: "line-through" });
+    for (const box of screen.getAllByRole("checkbox")) {
+      expect(box).toBeChecked();
+      expect(box).toBeDisabled();
+    }
+    expect(screen.getByText("0 left to grab")).toBeTruthy();
     expect(screen.client.getQueryData(["pantry"])).toEqual(pantry);
     expect(request).toHaveBeenCalledWith("/api/v1/grocery-lists/items/onion/pantry", expect.objectContaining({ method: "POST" }));
     const payload = JSON.parse(String(request.mock.calls.find(([path]) => path.endsWith("/onion/pantry"))?.[1]?.body));
     expect(payload.coverage_mode).toBe("enough");
+    fireEvent.press(screen.getByLabelText("Pantry"));
+    expect(screen.queryByLabelText("Pantry item")).toBeNull();
+    expect(screen.queryByLabelText("Add")).toBeNull();
+    fireEvent.press(screen.getByLabelText("Remove red onion from pantry"));
+    await screen.findByText("No items in the pantry yet.");
+    fireEvent.press(screen.getByLabelText("List"));
+    await screen.findByText("1 left to grab");
+    expect(screen.getAllByText("3")).toHaveLength(2);
+    for (const box of screen.getAllByRole("checkbox")) expect(box).not.toBeChecked();
   } finally { screen.close(); }
 }, 20_000);
 
@@ -493,7 +513,7 @@ test.each(["add", "remove"])("batch %s tags only submits selected, editable reci
       fireEvent.press(screen.getByLabelText("Remove tags"));
       fireEvent.press(screen.getByLabelText("quick"));
     } else fireEvent.changeText(screen.getByLabelText("Recipe tags"), "Weeknight, weeknight");
-    fireEvent.press(screen.getByLabelText("Apply tags"));
+    fireEvent.press(screen.getByLabelText("Apply changes"));
     await screen.findByText("Tags updated on 2 recipes.");
     expect(request).toHaveBeenCalledWith("/api/v1/recipes/tags", { method: "PATCH", body: JSON.stringify({
       action, tags: [action === "add" ? "weeknight" : "quick"], recipe_ids: ["Soup", "Wrap"]

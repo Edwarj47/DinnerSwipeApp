@@ -156,22 +156,21 @@ def pantry_adjusted_requirements(
         bucket = dict(original) | {"required_quantity": original["quantity"]}
         item = pantry.get(name)
         if item:
-            if item.coverage_mode == "legacy":
-                continue
-            if item.coverage_mode == "enough":
-                if (
-                    item.week_start == plan.week_start
-                    and item.requirements_fingerprint == requirement_fingerprint(requirements, name)
-                ):
-                    continue
+            # Keep covered rows in the list so their IDs and purchase checks survive.
+            if item.coverage_mode == "legacy" or (
+                item.coverage_mode == "enough"
+                and item.week_start == plan.week_start
+                and item.requirements_fingerprint == requirement_fingerprint(requirements, name)
+            ):
+                bucket["quantity"] = 0
+                bucket["notes"] = None
+            elif item.coverage_mode == "enough":
                 bucket["notes"] = "Confirm pantry coverage for this week's meals"
             elif item.coverage_mode == "quantity":
                 if unit_key(item.unit) == unit_key(unit) and bucket["quantity"] is not None:
                     used = min(remaining[name], bucket["quantity"])
                     remaining[name] -= used
                     bucket["quantity"] = max(0, bucket["quantity"] - used)
-                    if bucket["quantity"] == 0:
-                        continue
                 elif unit_key(item.unit) != unit_key(unit):
                     bucket["notes"] = "Pantry units differ; check the amount needed"
         result[(name, unit)] = bucket
@@ -242,5 +241,5 @@ def update_manual_pantry(
             row.quantity = max(0, row.required_quantity - used)
             if item:
                 available[row.normalized_name] -= used
-        elif not item:
+        else:
             row.quantity = None

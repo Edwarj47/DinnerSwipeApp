@@ -295,7 +295,7 @@ if (!["127.0.0.1", "localhost"].includes(address.hostname))
       await page.getByRole("button", { name: "Tag recipes" }).click();
       await page.getByRole("checkbox", { name: "Select QC group soup" }).click();
       await page.getByRole("textbox", { name: "Recipe tags" }).fill("Weeknight");
-      await page.getByRole("button", { name: "Apply tags" }).click();
+      await page.getByRole("button", { name: "Apply changes" }).click();
       await page.getByText("weeknight", { exact: true }).waitFor();
       await page.getByRole("button", { name: "Open QC group soup", exact: true }).click();
       await page.getByRole("button", { name: "Plan for group", exact: true }).click();

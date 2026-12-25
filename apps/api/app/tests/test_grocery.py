@@ -83,7 +83,7 @@ def test_grocery_aggregates_selected_recipe(
     assert grocery.json()["items"][0]["normalized_name"] == "rice"
 
 
-def test_manual_grocery_item_and_pantry_exclusion(
+def test_pantry_creation_requires_a_grocery_row(
     client: TestClient, auth_headers: dict[str, str]
 ) -> None:
     pantry = client.post(
@@ -91,13 +91,8 @@ def test_manual_grocery_item_and_pantry_exclusion(
         headers=auth_headers,
         json={"normalized_name": "Salt", "category": "pantry"},
     )
-    assert pantry.status_code == 200
-    duplicate = client.post(
-        "/api/v1/grocery-lists/pantry",
-        headers=auth_headers,
-        json={"normalized_name": "salt", "category": "pantry"},
-    )
-    assert duplicate.json()["id"] == pantry.json()["id"]
+    assert pantry.status_code == 409
+    assert client.get("/api/v1/grocery-lists/pantry", headers=auth_headers).json() == []
 
     recipe = client.post(
         "/api/v1/recipes",
@@ -116,7 +111,20 @@ def test_manual_grocery_item_and_pantry_exclusion(
         json={"recipe_id": recipe["id"], "action": "add", "session_id": "s1"},
     )
     grocery = client.post("/api/v1/grocery-lists/current/regenerate", headers=auth_headers).json()
-    assert {item["normalized_name"] for item in grocery["items"]} == {"rice"}
+    assert {item["normalized_name"] for item in grocery["items"]} == {"salt", "rice"}
+    salt = next(item for item in grocery["items"] if item["normalized_name"] == "salt")
+    pantry = client.post(
+        f"/api/v1/grocery-lists/items/{salt['id']}/pantry",
+        headers=auth_headers,
+        json={"coverage_mode": "enough", "normalized_name": "other"},
+    )
+    assert pantry.status_code == 200
+    duplicate = client.post(
+        "/api/v1/grocery-lists/pantry",
+        headers=auth_headers,
+        json={"normalized_name": "salt", "coverage_mode": "enough"},
+    )
+    assert duplicate.json()["id"] == pantry.json()["id"]
 
     added = client.post(
         "/api/v1/grocery-lists/current/items",

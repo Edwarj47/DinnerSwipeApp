@@ -338,7 +338,7 @@ export function UserSettingsPanel({ initialSection, initialFocus, initialResetTo
                 trackColor={{ false: Colors.border, true: Colors.accentTrack }}
               />
             </View>
-            {biometricSettings?.enabled ? (
+            {Platform.OS !== "web" && biometricSettings ? (
               <View style={styles.retailerPicker}>
                 <Text style={styles.inputLabel}>Lock after leaving the app</Text>
                 <View style={styles.timeoutOptions}>

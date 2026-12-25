@@ -2,18 +2,24 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import * as LocalAuthentication from "expo-local-authentication";
 import * as SecureStore from "expo-secure-store";
-import { AppState, AppStateStatus, Text } from "react-native";
+import { AppState, AppStateStatus, Platform, Text } from "react-native";
 
+import { AuthGate } from "@/components/AuthGate";
 import { BiometricGate } from "@/components/BiometricGate";
+import { useAuthSession } from "@/services/session";
 import { getBiometricSettings, setBiometricPreference, setBiometricTimeout } from "@/services/biometrics";
-import { clearAuthTokens } from "@/services/api";
+import { apiFetch, clearAuthTokens, getToken, getRefreshToken, setAuthTokens } from "@/services/api";
 
 jest.mock("@expo/vector-icons", () => ({ Ionicons: () => null }));
+jest.mock("expo-router", () => ({ usePathname: () => "/", useGlobalSearchParams: () => ({}), useRouter: () => ({}), Link: () => null }));
+jest.mock("expo-status-bar", () => ({ StatusBar: () => null }));
+jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@/components/BrandLogo", () => ({ BrandLogo: () => null }));
 jest.mock("@/services/api", () => ({
   getToken: jest.fn().mockResolvedValue("fixture-token"),
   getRefreshToken: jest.fn().mockResolvedValue("fixture-refresh"),
-  clearAuthTokens: jest.fn()
+  clearAuthTokens: jest.fn(), setAuthTokens: jest.fn(), apiFetch: jest.fn(),
+  addAuthChangeListener: () => () => undefined
 }));
 jest.mock("expo-secure-store", () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn() }));
 jest.mock("expo-local-authentication", () => ({
@@ -34,7 +40,14 @@ beforeEach(async () => {
   jest.mocked(SecureStore.getItemAsync).mockImplementation(async key => storage.get(key) ?? null);
   jest.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => { storage.set(key, value); });
   authenticate.mockReset().mockResolvedValue({ success: true });
-  jest.mocked(clearAuthTokens).mockClear();
+  jest.mocked(getToken).mockResolvedValue("fixture-token");
+  jest.mocked(getRefreshToken).mockResolvedValue("fixture-refresh");
+  jest.mocked(clearAuthTokens).mockReset().mockImplementation(async () => {
+    jest.mocked(getToken).mockResolvedValue(null);
+    jest.mocked(getRefreshToken).mockResolvedValue(null);
+  });
+  jest.mocked(apiFetch).mockReset();
+  jest.mocked(LocalAuthentication.isEnrolledAsync).mockResolvedValue(true);
   jest.spyOn(Date, "now").mockImplementation(() => now);
   AppState.currentState = "active";
   jest.spyOn(AppState, "addEventListener").mockImplementation((_, callback) => {
@@ -45,9 +58,12 @@ beforeEach(async () => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-function mount() {
+function PrivateContent() {
+  return useAuthSession().authenticated ? <Text>Private meals</Text> : null;
+}
+function mount(child = <Text>Private meals</Text>) {
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
-  return render(<QueryClientProvider client={client}><BiometricGate><Text>Private meals</Text></BiometricGate></QueryClientProvider>);
+  return render(<QueryClientProvider client={client}><BiometricGate>{child}</BiometricGate></QueryClientProvider>);
 }
 async function transition(state: AppStateStatus, elapsed = 0) {
   now += elapsed;
@@ -120,7 +136,7 @@ test("immediate mode locks on return but the native prompt does not cause anothe
 test("secure storage or authentication failures never expose saved content", async () => {
   jest.mocked(SecureStore.getItemAsync).mockRejectedValue(new Error("Storage unavailable"));
   const screen = mount();
-  await screen.findByText("Unable to unlock. Try again or sign in with your password.");
+  await screen.findByText("Unable to check device security. Try unlocking again.");
   expect(screen.queryByText("Private meals")).toBeNull();
   expect(authenticate).not.toHaveBeenCalled();
 });
@@ -133,21 +149,71 @@ test("foreground arriving just after authentication succeeds does not relock imm
     return { success: true };
   });
   const screen = mount();
-  await screen.findByText("Private meals");
+  await screen.findByText("Private meals", { includeHiddenElements: true });
+  expect(screen.queryByText("Private meals")).toBeNull();
   await transition("active", 200);
   expect(authenticate).toHaveBeenCalledTimes(1);
   expect(screen.getByText("Private meals")).toBeTruthy();
 });
 
-test("disabled biometrics do not prompt and invalid stored timeouts default safely", async () => {
-  await setBiometricPreference(false);
+test.each(["disabled", "unenrolled", "refresh only"])("saved sessions require a password when biometrics are %s", async reason => {
+  await setBiometricPreference(reason === "unenrolled");
+  if (reason === "unenrolled") jest.mocked(LocalAuthentication.isEnrolledAsync).mockResolvedValue(false);
+  if (reason === "refresh only") jest.mocked(getToken).mockResolvedValue(null);
   storage.set("dinnerSwipeBiometricTimeoutMinutes", "invalid");
   expect((await getBiometricSettings()).timeoutMinutes).toBe(5);
-  const screen = mount();
+  const screen = mount(<AuthGate><PrivateContent /></AuthGate>);
+  await screen.findByLabelText("Password");
+  expect(screen.queryByText("Private meals")).toBeNull();
+  expect(apiFetch).not.toHaveBeenCalled();
+  expect(clearAuthTokens).toHaveBeenCalledTimes(1);
+  expect(authenticate).not.toHaveBeenCalled();
+});
+
+test("password sign-in survives a brief switch and locks at the selected timeout", async () => {
+  await setBiometricPreference(false);
+  await setBiometricTimeout(1);
+  jest.mocked(apiFetch).mockImplementation(async path => path.endsWith("/login")
+    ? { access_token: "fixture" } : { email: "test@example.com", user_id: "fixture" });
+  jest.mocked(setAuthTokens).mockImplementationOnce(async () => {
+    jest.mocked(getToken).mockResolvedValue("fixture");
+  });
+  const screen = mount(<AuthGate><PrivateContent /></AuthGate>);
+  fireEvent.changeText(await screen.findByLabelText("Email"), "test@example.com");
+  fireEvent.changeText(screen.getByLabelText("Password"), "some-password");
+  fireEvent.press(screen.getByLabelText("Sign in"));
   await screen.findByText("Private meals");
   await transition("background");
-  await transition("active", 900_000);
+  await transition("active", 59_999);
+  expect(screen.getByText("Private meals")).toBeTruthy();
+  await transition("background");
+  await transition("active", 60_000);
+  await screen.findByLabelText("Password");
+  expect(screen.queryByText("Private meals")).toBeNull();
+  expect(clearAuthTokens).toHaveBeenCalledTimes(2);
   expect(authenticate).not.toHaveBeenCalled();
+});
+
+test("a failed password fallback never exposes private content", async () => {
+  await setBiometricPreference(false);
+  jest.mocked(clearAuthTokens).mockRejectedValueOnce(new Error("Storage unavailable"));
+  const screen = mount();
+  await screen.findByText("Unable to clear the saved session. Try again.");
+  expect(screen.queryByText("Private meals")).toBeNull();
+  expect(authenticate).not.toHaveBeenCalled();
+});
+
+test("web keeps cookie session handling separate from the native lock", async () => {
+  const platform = Platform.OS;
+  try {
+    Object.defineProperty(Platform, "OS", { configurable: true, value: "web" });
+    const screen = mount();
+    await screen.findByText("Private meals");
+    expect(clearAuthTokens).not.toHaveBeenCalled();
+    expect(authenticate).not.toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(Platform, "OS", { configurable: true, value: platform });
+  }
 });
 
 test.each(["background", "inactive", null] as const)("cold launch in %s waits for active before unlocking", async initialState => {
@@ -173,7 +239,8 @@ test("a long native prompt transition does not immediately relock successful aut
   });
   const screen = mount();
   try {
-    await screen.findByText("Private meals");
+    await screen.findByText("Private meals", { includeHiddenElements: true });
+    expect(screen.queryByText("Private meals")).toBeNull();
     await transition("active");
     expect(screen.getByText("Private meals")).toBeTruthy();
     expect(authenticate).toHaveBeenCalledTimes(1);
