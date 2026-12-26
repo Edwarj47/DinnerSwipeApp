@@ -73,14 +73,17 @@ test("main CI automatically stages app changes, then one protected job publishes
     "needs.staging.result == 'success'", "needs.plan.outputs.mode == 'release'", "needs.production.result == 'success'",
     "github.event_name == 'workflow_dispatch' && inputs.migrations",
     "github.event_name == 'workflow_dispatch' && inputs.native_builds"]) assert.ok(source.includes(check), check);
-  assert.doesNotMatch(source, /EXPO_TOKEN|secrets: inherit/);
+  assert.doesNotMatch(source, /EXPO_TOKEN|DINNER_DEPLOY_KEY|DINNER_DEPLOY_KNOWN_HOSTS/);
+  assert.equal(source.match(/uses: \.\/\.github\/workflows\/release\.yml\n    secrets: inherit/g)?.length, 2);
   assert.equal(source.match(/environment:/g).length, 1);
   assert.match(source, /migration-review:[\s\S]*inputs\.migrations[\s\S]*environment: release/);
   assert.equal(release.match(/environment:/g).length, 1);
-  assert.match(release, /environment:\n      name: \$\{\{ inputs.target \}\}/);
+  assert.match(release, /environment: \$\{\{ inputs.target \}\}/);
+  assert.match(release, /HAS_KEY: \$\{\{ secrets.DINNER_DEPLOY_KEY != '' \}\}/);
+  assert.match(release, /HAS_HOST_PIN: \$\{\{ secrets.DINNER_DEPLOY_KNOWN_HOSTS != '' \}\}/);
   assert.match(release, /inputs.target == 'staging' && needs.candidate.result == 'success' && !inputs.android && !inputs.ios/);
   assert.doesNotMatch(release, /workflow_dispatch:/);
-  const order = ["Check both selected runtimes", "Call the restricted host control plane",
+  const order = ["Check scoped deployment credentials", "Check both selected runtimes", "Call the restricted host control plane",
     "release-progress.cjs --live", "Publish android", "Publish ios"].map(s => release.indexOf(s));
   assert.ok(order.every((n, i) => n > (order[i - 1] ?? -1)));
   assert.equal(release.match(/steps.live.outcome == 'success' \}\}/g).length, 2);

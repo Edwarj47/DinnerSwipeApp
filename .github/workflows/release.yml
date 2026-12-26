@@ -162,9 +162,7 @@ jobs:
       actions: read
       id-token: write
       packages: read
-    environment:
-      name: ${{ inputs.target }}
-      url: ${{ inputs.target == 'production' && 'https://dinner.dcss.dev' || 'https://staging.dinner.dcss.dev' }}
+    environment: ${{ inputs.target }}
     outputs:
       manifest: ${{ steps.deployed.outputs.manifest }}
       vps: ${{ inputs.target == 'production' && steps.live.outcome || steps.deployed.outcome }}
@@ -193,6 +191,16 @@ jobs:
           test "$PROTOCOL" = reviewed-v2
           node infrastructure/scripts/release-activation.cjs
           node infrastructure/scripts/verify-release-ci.cjs "$GITHUB_SHA"
+      - name: Check scoped deployment credentials
+        if: inputs.scope != 'none'
+        env:
+          HAS_KEY: ${{ secrets.DINNER_DEPLOY_KEY != '' }}
+          HAS_HOST_PIN: ${{ secrets.DINNER_DEPLOY_KNOWN_HOSTS != '' }}
+        run: |
+          if [[ "$HAS_KEY" != true || "$HAS_HOST_PIN" != true ]]; then
+            echo "::error::Deployment credentials missing. Check the selected environment and reusable workflow secret inheritance."
+            exit 1
+          fi
       - name: Retrieve the exact candidate and any prior mobile receipts
         env:
           GH_TOKEN: ${{ github.token }}

@@ -86,6 +86,7 @@ jobs:
        (needs.plan.outputs.mode == 'release' &&
         (needs.plan.outputs.scope != 'none' || needs.plan.outputs.android == 'true' || needs.plan.outputs.ios == 'true')))
     uses: ./.github/workflows/release.yml
+    secrets: inherit
     permissions:
       contents: read
       actions: read
@@ -102,6 +103,7 @@ jobs:
     needs: [plan, staging]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.mode == 'release' && needs.staging.result == 'success' }}
     uses: ./.github/workflows/release.yml
+    secrets: inherit
     permissions:
       contents: read
       actions: read
